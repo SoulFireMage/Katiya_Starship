@@ -10,7 +10,7 @@ const $ = (id) => document.getElementById(id);
 const sections = [...document.querySelectorAll('[data-move]')];
 const order = sections.map((s) => s.dataset.move);
 const moves = sections.slice(1).map((s) => ({ id: s.dataset.move, short: s.dataset.short, kind: s.dataset.kind, near: s.dataset.near.split(' ') }));
-const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const lab = document.querySelector('.ml-lab'), stageEl = $('ml-stage'), canvas = $('ml-canvas'), msg = $('ml-msg'), inset = $('ml-inset'), pen2d = inset.getContext('2d');
 
 let renderer;
@@ -54,7 +54,7 @@ function start() {
     dirty = true; shown = ''; clock = 0; playDir = 1;
     sections.forEach((s) => s.classList.toggle('is-on', s.dataset.move === id));
     $('ml-pick').value = id; $('ml-panel').hidden = !def.controls.length; $('ml-panel').querySelector('.ml-look').classList.remove('solo');
-    controls(); setPlay(!!def.play && !calm);
+    controls(); setPlay(!!def.play && !calm.matches);
   }
   function go(next) { if (location.hash.slice(1) === next) open(next, true); else location.hash = next; }
   function step(d) { go(order[(order.indexOf(id) + d + order.length) % order.length]); }
@@ -105,19 +105,33 @@ function start() {
 
   // ---- drawing
   function frame(now) {
-    const dt = Math.min(0.05, (now - last) / 1000); last = now; clock += dt;
+    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    if (playing || !calm.matches) clock += dt; // reduced motion: scenes hold still until you press play
     if (playing) autoplay(dt);
     const d = dirty; dirty = false;
     live.update(params, clock, d);
-    orbit.update(); renderer.render(scene, camera);
+    orbit.update(); if (stageSeen) renderer.render(scene, camera);
     if (live.readout && d) { const h = live.readout(params); if (h !== shown) $('ml-readout').innerHTML = shown = h; }
     if (live.inset && (d || (live.live && now - insetAt > 40))) { insetAt = now; pen2d.setTransform(2, 0, 0, 2, 0, 0); pen2d.clearRect(0, 0, 200, 200); live.inset(pen2d, params, clock); }
     if (msg && !msg.hidden) msg.hidden = true;
   }
-  let onScreen = true;
-  const wake = () => { last = performance.now(); renderer.setAnimationLoop(onScreen && !document.hidden ? frame : null); };
-  new IntersectionObserver(([e]) => { onScreen = e.isIntersecting; wake(); }).observe(stageEl);
+  // the sliders can be on screen when the stage is not, so the lab keeps things ticking and the stage only decides whether to draw
+  let labSeen = true, stageSeen = true;
+  const wake = () => { last = performance.now(); renderer.setAnimationLoop(labSeen && !document.hidden ? frame : null); };
+  const eye = new IntersectionObserver((es) => { for (const e of es) if (e.target === lab) labSeen = e.isIntersecting; else stageSeen = e.isIntersecting; wake(); });
+  eye.observe(lab); eye.observe(stageEl);
+  calm.addEventListener('change', () => { if (calm.matches) setPlay(false); });
   document.addEventListener('visibilitychange', wake);
+
+  // the same camera moves from the keyboard, while the picture has focus
+  const turn = 0.12, keys = {
+    ArrowLeft: () => orbit.rotateLeft(turn), ArrowRight: () => orbit.rotateLeft(-turn), ArrowUp: () => orbit.rotateUp(turn), ArrowDown: () => orbit.rotateUp(-turn),
+    '+': () => orbit.dollyIn(1.1), '=': () => orbit.dollyIn(1.1), '-': () => orbit.dollyOut(1.1), '_': () => orbit.dollyOut(1.1),
+  };
+  canvas.addEventListener('keydown', (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey || !Object.hasOwn(keys, e.key)) return;
+    e.preventDefault(); keys[e.key]();
+  });
 
   // tap a star
   let down = null; const ray = new THREE.Raycaster();

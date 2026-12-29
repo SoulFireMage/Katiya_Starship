@@ -81,14 +81,17 @@ export const restrict = {
     const ring = new Tube(129, { color: C.teal, emissive: C.teal, emissiveIntensity: 0.4 }), dots = [ball(0.16, C.coral), ball(0.16, C.coral)];
     group.add(dust, shell, pl1, pl2, ring, ...dots);
     const n = V(), e1 = V(), e2 = V(0, 0, 1), q = V();
-    const solve = (p) => { const a = (p.tilt * Math.PI) / 180; n.set(Math.sin(a), Math.cos(a), 0); e1.set(Math.cos(a), -Math.sin(a), 0); return { r2: R * R - p.d * p.d, s2: R * R - p.d * p.d - E * E }; };
-    const sols = (p) => { const { r2, s2 } = solve(p); return p.rules < 2 || (p.rules === 2 ? r2 > 0 : s2 > 0); };
+    const solve = (p) => { const a = (p.tilt * Math.PI) / 180; n.set(Math.sin(a), Math.cos(a), 0); e1.set(Math.cos(a), -Math.sin(a), 0); const z = (v) => (Math.abs(v) < 1e-9 ? 0 : v); return { r2: z(R * R - p.d * p.d), s2: z(R * R - p.d * p.d - E * E) }; };
+    const sols = (p) => { const { r2, s2 } = solve(p); return p.rules < 2 || (p.rules === 2 ? r2 : s2) >= 0; };
+    // the last plane only just touches: the answer collapses to a single point
+    const kiss = (p) => { const { r2, s2 } = solve(p); return p.rules > 1 && (p.rules === 2 ? r2 : s2) === 0; };
     return {
       update(p) {
-        const { r2, s2 } = solve(p), ok = sols(p);
+        const { r2, s2 } = solve(p), ok = sols(p), one = kiss(p);
         shell.visible = p.rules > 0; pl1.visible = p.rules > 1; pl2.visible = p.rules > 2;
         pl1.position.copy(n).multiplyScalar(p.d); pl1.quaternion.setFromUnitVectors(V(0, 0, 1), n);
-        ring.visible = p.rules === 2 && ok; dots.forEach((b) => (b.visible = p.rules === 3 && ok));
+        ring.visible = p.rules === 2 && ok && !one; dots.forEach((b, i) => (b.visible = one ? !i : p.rules === 3 && ok));
+        if (p.rules === 2 && one) dots[0].position.copy(n).multiplyScalar(p.d);
         if (ring.visible) { const r = Math.sqrt(r2); ring.shape((i, u, o) => { const a = (u === 1 ? 0 : u) * TAU; o.copy(n).multiplyScalar(p.d).addScaledVector(e1, r * Math.cos(a)).addScaledVector(e2, r * Math.sin(a)); }, 0.045); }
         if (p.rules === 3 && ok) dots.forEach((b, i) => b.position.copy(n).multiplyScalar(p.d).addScaledVector(e2, E).addScaledVector(e1, (i ? 1 : -1) * Math.sqrt(s2)));
         const a = g.attributes.position.array;
@@ -104,11 +107,12 @@ export const restrict = {
       },
       readout(p) {
         if (!sols(p)) return '<b>No solutions.</b> The rules contradict each other here, at least in real numbers. (<a href="#complexify">Complexify</a> gets them back.)';
+        if (kiss(p)) return '<b>Just touching: 1 point.</b><br>' + (p.rules === 2 ? 'Two rules should leave a curve, but the plane only grazes the ball, so the circle has shrunk to a dot.' : 'The two points have met and become one.');
         return ['<b>No rules: 3 freedoms.</b> A point can be anywhere.', '<b>x² + y² + z² = 4</b><br>One rule, 2 freedoms left: a surface.',
           '<b>…and it lies on the teal plane.</b><br>Two rules, 1 freedom left: a curve.', '<b>…and on the blue plane too.</b><br>Three rules, 0 freedoms: just 2 points.'][p.rules];
       },
       inset(g2, p) {
-        const ok = sols(p), free = 3 - p.rules; pen.text(g2, 'freedoms left', 100, 26, C.dim, 14); pen.text(g2, ok ? free : '✕', 100, 88, ok ? C.gold : C.coral, 70);
+        const ok = sols(p), free = kiss(p) ? 0 : 3 - p.rules; pen.text(g2, 'freedoms left', 100, 26, C.dim, 14); pen.text(g2, ok ? free : '✕', 100, 88, ok ? C.gold : C.coral, 70);
         for (let i = 0; i < 3; i++) { pen.dot(g2, 60 + i * 40, 150, 12, i < free ? C.gold : C.faint); if (i >= free) pen.line(g2, [[52 + i * 40, 158], [68 + i * 40, 142]], C.coral, 3); }
       },
     };
