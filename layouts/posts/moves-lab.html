@@ -1,0 +1,73 @@
+{{ define "head" }}
+{{ $options := dict "transpiler" "dartsass" "targetPath" "css/single.css" }}
+{{ with resources.Get "sass/layouts/single.scss" | toCSS $options | postCSS | minify | fingerprint }}
+  <link rel="stylesheet" href="{{ .RelPermalink }}" integrity="{{ .Data.Integrity }}" crossorigin="anonymous">
+{{ end }}
+{{ with resources.Get "css/moves-lab.css" | minify | fingerprint }}
+  <link rel="stylesheet" href="{{ .RelPermalink }}" integrity="{{ .Data.Integrity }}" crossorigin="anonymous">
+{{ end }}
+{{ with resources.Get "js/moves/main.js" | js.Build (dict "format" "esm" "minify" true "target" "es2022" "targetPath" "js/moves-lab.js") | fingerprint }}
+  <script type="module" src="{{ .RelPermalink }}" integrity="{{ .Data.Integrity }}" crossorigin="anonymous"></script>
+{{ end }}
+{{ end }}
+
+{{ define "main" }}
+{{ $moves := .Site.Data.mathmoves }}
+<main id="main" class="post ml">
+  <div class="post-heading ml-intro">
+    <h1 class="post-title">{{ .Title }}</h1>
+    <div class="ml-lead">{{ .Content }}</div>
+  </div>
+
+  <div class="ml-lab">
+    <div class="ml-view">
+      <div class="ml-stage" id="ml-stage">
+        <canvas id="ml-canvas" aria-label="Interactive 3D picture. The same idea is described in words below."></canvas>
+        <p class="ml-msg" id="ml-msg">Loading the 3D view…</p>
+      </div>
+      <nav class="ml-nav" aria-label="Moves">
+        <button type="button" id="ml-prev" aria-label="Previous move">‹</button>
+        <select id="ml-pick" aria-label="Choose a move">
+          <option value="map">The star map</option>
+          {{ range $i, $m := $moves }}<option value="{{ $m.id }}">{{ add $i 1 }}. {{ $m.name }}</option>{{ end }}
+        </select>
+        <button type="button" id="ml-next" aria-label="Next move">›</button>
+      </nav>
+    </div>
+
+    <div class="ml-side">
+      <div class="ml-panel" id="ml-panel" hidden>
+        <div class="ml-controls" id="ml-controls"></div>
+        <div class="ml-look">
+          <canvas id="ml-inset" width="400" height="400" aria-hidden="true"></canvas>
+          <p id="ml-readout"></p>
+        </div>
+      </div>
+
+      <section class="ml-move" id="map" data-move="map">
+        <h2>The star map</h2>
+        <p>Each star is a move. Lines join moves that borrow from each other. Tap a star, or use the arrows to go through them in order.</p>
+        <p class="ml-key"><span class="values">values</span> <span class="paths">paths</span> <span class="structures">structures</span></p>
+        <ol class="ml-list">{{ range $moves }}<li><a class="link" href="#{{ .id }}">{{ .name }}</a></li>{{ end }}</ol>
+      </section>
+
+      {{ range $i, $m := $moves }}
+      <section class="ml-move" id="{{ $m.id }}" data-move="{{ $m.id }}" data-short="{{ $m.short }}" data-kind="{{ $m.kind }}" data-near="{{ delimit $m.near " " }}">
+        <h2>{{ add $i 1 }}. {{ $m.name }}</h2>
+        <p class="ml-maths">{{ $m.maths }}</p>
+        <p class="ml-shape">{{ $m.shape }}</p>
+        {{ with $m.kat }}
+        <blockquote class="ml-kat"><p>{{ . }}</p>{{ with $m.from }}<cite><a class="link" href="{{ printf "posts/%s/" . | relURL }}">Kat</a></cite>{{ end }}</blockquote>
+        {{ end }}
+        <p class="ml-try"><b>Try:</b> {{ $m.try }}</p>
+        <h3>Step by step</h3>
+        <ol>{{ range $m.steps }}<li>{{ . }}</li>{{ end }}</ol>
+        <p><b>Where the picture fibs:</b> {{ $m.fib }}</p>
+        <p><b>Shows up as:</b> {{ $m.shows }}.</p>
+        <p class="ml-near"><b>Overlaps with:</b> {{ range $j, $k := $m.near }}{{ if $j }}, {{ end }}{{ range where $moves "id" $k }}<a class="link" href="#{{ .id }}">{{ .short }}</a>{{ end }}{{ end }}</p>
+      </section>
+      {{ end }}
+    </div>
+  </div>
+</main>
+{{ end }}
