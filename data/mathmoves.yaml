@@ -1,0 +1,269 @@
+# Words for the Math Moves lab (content/posts/math-moves-in-3d.md).
+# Edit freely: nothing here touches the 3D code, except `id`, which must match a scene in assets/js/moves/.
+#   kat:  one of Kat's own lines. Leave it out if she hasn't said one yet.
+#   from: the post that line comes from (blank = the original Math Moves page)
+#   near: ids of moves this one overlaps with; these draw the star map.
+- id: compose
+  name: Compose / split apart
+  short: compose
+  kind: values
+  maths: composition, factorisation, products
+  kat: "bash n cross or twist dis wid dat"
+  from: kat_lean_speak
+  shape: A number is a pile of bricks. Some piles stack into a solid block. Primes only ever make a stick.
+  steps:
+    - Take 30 bricks and arrange them as 5 × 3 × 2.
+    - Each side of the block is a factor. Pull along a side and the block splits cleanly into equal parts.
+    - Keep splitting until nothing splits. The pieces you end with are the primes, and you get the same set whichever cut you make first.
+  try: Compare 59, 60 and 32.
+  fib: With more than three prime factors we run out of directions, so the extra ones become blocks of blocks.
+  shows: function composition, tensor products, categorical products, prime decomposition
+  near: [divide, sieve]
+- id: twist
+  name: Twist
+  short: twist
+  kind: paths
+  maths: holonomy, monodromy, torsion
+  kat: "Iz chirality operator for da spirality manifold innit??"
+  from: how-to-handle-a-starship-with-too-much-intuition
+  shape: Every step along the band looks perfectly ordinary. The twist only shows when you get home and find you’re upside down.
+  steps:
+    - Stand an arrow on the band and carry it round, always keeping it square to the surface.
+    - With an odd number of half-twists it returns flipped. It takes a second lap to put it right.
+    - So the twist isn’t located at any point. It belongs to the whole journey.
+  try: One half-twist against two. Then watch how many edges are left.
+  fib: The band has a thickness of nothing. A paper one would crease at five half-twists.
+  shows: gauge theory, complex phase, spin (where two full turns are needed to come home)
+  near: [fibre, knot, cycle]
+- id: knot
+  name: Knot
+  short: knot
+  kind: paths
+  maths: knot theory, embeddings, invariants
+  shape: Tangled is a fact about the rope and the room together. Give the room one more direction and every knot falls apart.
+  steps:
+    - Wind a rope round a doughnut, p times one way and q times the other, then join its ends.
+    - In three dimensions the strands block each other. The least number of crossings you can reach is a fingerprint of the knot.
+    - Now give each bit of rope a fourth coordinate, drawn here as colour. Two strands can pass through the same place on screen if their colours differ, because in 4D they aren’t in the same place.
+  try: Times round 2, times through 3, then borrow the 4th dimension slowly and watch the colours where strands meet.
+  fib: The colour is a real fourth coordinate. We checked numerically, for every knot on these sliders, that no two strands meet in 4D.
+  shows: DNA tangling, quantum invariants, 3-manifolds
+  near: [twist, braid, restrict]
+- id: braid
+  name: Braid
+  short: braid
+  kind: paths
+  maths: braid groups, mapping class groups
+  kat: "Braiding spinors using twistors as knitting needles into Calabi-Yau manifolds."
+  from: hyperbolic-splat-2
+  shape: A braid is a permutation that remembers how it happened.
+  steps:
+    - Write σ₁ for crossing the first two strands and σ₂ for the second two. A braid is now a word.
+    - Doing one braid after another just joins their words. Order matters, and every crossing has an undo.
+    - Join the tops to the bottoms and the braid becomes a knot or link. Every knot can be made this way (Alexander’s theorem).
+  try: Close the hair plait. It gives three rings that can’t be separated, although no two of them are linked.
+  fib: Only three strands here. The full braid group on n strands works the same way.
+  shows: anyons in physics, braided monoidal categories, topological quantum computing
+  near: [knot, twist, compose]
+- id: fibre
+  name: Fibre twist
+  short: fibre twist
+  kind: structures
+  maths: fibre bundles, the Hopf fibration
+  kat: "Switch numbers for poincare balls... nested topologies."
+  from: hyperbolic-splat-2
+  shape: Swap every point of a shape for a whole circle. How those circles thread past each other is the twist.
+  steps:
+    - Start with dots on a ring (the little picture) and grow one hoop from each dot.
+    - With no twist the hoops sit side by side and could all be pulled apart.
+    - Add one full twist and each hoop now passes through every other hoop. Nearby it still looks untwisted; only the whole thing knows.
+  try: Set fibres to 2 and slide the twist from 0 to 1.
+  fib: The real thing lives on a sphere in 4D. This is its shadow in 3D, which keeps circles as circles and links as links but spoils their sizes.
+  shows: gauge theory, magnetic monopoles, the state space of a qubit
+  near: [twist, knot, glue]
+- id: sieve
+  name: Sieve
+  short: sieve
+  kind: values
+  maths: sieve of Eratosthenes, sieve theory
+  kat: "Random numbers iz no b random if u plot dem in the right geometry…"
+  from: randomness-isnt-random
+  shape: You don’t find primes. You take away everything that isn’t one.
+  steps:
+    - Drop the numbers 1 to 168 through a stack of sheets.
+    - The sheet for 2 catches every larger multiple of 2, the sheet for 3 catches what’s left of the threes, and so on.
+    - Five sheets are enough up to 168, because the next prime is 13 and 13 × 13 is 169.
+  try: Let them fall, then set the row width to 6, 7 and 12.
+  fib: The columns are real, but they only show what the small primes removed. They don’t predict the next prime.
+  shows: twin prime bounds, inclusion–exclusion, sieves in topos theory (a cousin more by name than by mechanism)
+  near: [restrict, divide]
+- id: fold
+  name: Fold
+  short: fold
+  kind: structures
+  maths: quotient, identification
+  kat: "Iz enfolded geometry of geometry… spirals n crinklies n chirality hats innit?"
+  from: geometry-of-geometry
+  shape: Declare two places to be the same place. The shape does the rest.
+  steps:
+    - On the flat square, say that the top edge is the bottom edge. Walk off one and you arrive on the other.
+    - Do the same with left and right. To the bug, that already is a doughnut, with no bending needed.
+    - Bending it in 3D just lets us see what the rule said.
+  try: Follow the bug on both pictures. Then try the Klein bottle, where one pair of edges joins backwards.
+  fib: The Klein bottle passes through itself here. In 4D it wouldn’t. The doughnut also has to stretch, which the flat rule never asked for.
+  shows: modular arithmetic, orbifolds, quotient groups, old arcade games
+  near: [glue, relate, divide]
+- id: restrict
+  name: Restrict / bind / constrain
+  short: restrict
+  kind: structures
+  maths: subobject, pullback, algebraic variety
+  shape: Start with everything. Each rule you add takes away one freedom.
+  steps:
+    - A free speck has three directions to move in.
+    - One equation leaves a surface, two leave a curve, three leave isolated points.
+    - Slide the plane too far and nothing satisfies all the rules. That failure is information too.
+  try: Turn on two rules, then slide the plane off the ball.
+  fib: One rule per freedom is the usual case, not a law. A repeated or awkwardly placed rule can take away less, or everything.
+  shows: subspaces, ideals, boundary conditions, Zariski closed sets
+  near: [sieve, complexify, relate]
+- id: invert
+  name: Invert
+  short: invert
+  kind: values
+  maths: inverses, duality, inversion in a sphere
+  kat: "extend metaphor da other way round"
+  from: kat_lean_speak
+  shape: Swap inside for outside. Do it again and you’re home.
+  steps:
+    - Pick a centre and a mirror sphere (gold). Send distance r to 1/r.
+    - Points on the mirror stay put. Near points fly out and far points come in.
+    - Angles survive, and spheres and planes turn into each other. That’s why hard problems can become easy ones on the other side.
+  try: Turn a flat wall into a ball. Then keep going to 2×.
+  fib: This is one member of a big family. Duals and adjoints share the “swap sides” idea, but an adjoint is not usually a perfect undo.
+  shows: group inverses, projective duality, Fourier inversion, electrostatics
+  near: [transform, bridge]
+- id: transform
+  name: Transform
+  short: transform
+  kind: structures
+  maths: Fourier transform, functor, change of basis
+  kat: "Operator iz jus shape of mechanism wot mapz da domainz innit?"
+  from: operator-theory-for-chaos-engines
+  shape: Same thing, seen from the side where it’s simple.
+  steps:
+    - The gold wiggle is what your ear receives, height against time.
+    - It is a sum of pure waves. Set them one behind another, in order of speed.
+    - Walk round to the end. Time disappears from view, and all you see is how much of each wave there is.
+  try: Walk from 0° to 90°, then change a wave and watch both sides at once.
+  fib: A true Fourier transform also keeps each wave’s starting point (its phase). The bars only show the amount.
+  shows: Laplace transforms, representation theory, coordinate changes, MP3s
+  near: [bridge, invert, compose]
+- id: relate
+  name: Relate
+  short: relate
+  kind: paths
+  maths: relation, function, correspondence
+  kat: "composings, combinings, relatingz, reflectingz"
+  from: kat_lean_speak
+  shape: Forget the things and keep only the threads between them. The threads turn out to have a shape of their own.
+  steps:
+    - Put one set on the top ring, another on the bottom, and a rule for when to tie a thread.
+    - The full list of threads is the relation. The little picture shows the same list as dots on a grid.
+    - If every top dot has exactly one thread, we call it a function. It’s a special case, not the default.
+  try: Use b = k × a, close the gap to 0, and set k to 2, 3 and 4.
+  fib: 200 dots stand in for a continuous circle.
+  shows: homomorphisms, spans, databases, graphs, and category theory at large
+  near: [bridge, transform, fold]
+- id: cycle
+  name: Cycle / spiral to a limit
+  short: cycle
+  kind: paths
+  maths: iteration, fixed point, convergence
+  kat: "spiral it till it echoes"
+  from: spectral-mayhem-and-the-riemann-gremlin
+  shape: One rule, applied to its own answer, forever. It settles, it circles or it runs.
+  steps:
+    - Take a point. Turn it a little, shrink it a little, and repeat. Each step down the picture is one more repeat.
+    - Shrink factor below 1 and every start spirals into the same still point.
+    - Exactly 1 and it circles. Above 1 and it escapes. Tiny change, different fate.
+  try: Hold the shrink at 1.000 with a turn of 72°, then move it by one notch either way.
+  fib: Real systems can also do something this rule can’t, which is chaos, neither settling nor repeating.
+  shows: recursion, dynamical systems, renormalisation, Newton’s method
+  near: [twist, compose, divide]
+- id: divide
+  name: Divide, clean or no
+  short: divide
+  kind: values
+  maths: modular arithmetic, exactness, obstruction
+  shape: Wind the number line round a drum. Either it lands on the mark or it leaves a tail, and the tail is the interesting part.
+  steps:
+    - Thread beads on a coil with d beads per lap. Multiples of d all line up on the gold line.
+    - Count to n. The big bead shows where you stopped, and anything past the last whole lap is the remainder.
+    - Squash the coil flat. The laps are forgotten, only the remainder survives, and you’re holding a clock.
+  try: 17 by 5, squash it, then count on to 20.
+  fib: Exact sequences and homology use the same instinct (measure how it fails to come out clean), but the picture there is bigger than remainders.
+  shows: residue classes, exact sequences, homology, cryptography
+  near: [compose, sieve, fold]
+- id: complexify
+  name: Complexify / simplify
+  short: complexify
+  kind: structures
+  maths: field extension, ℝ → ℂ
+  kat: "abstract some more"
+  from: kat_lean_speak
+  shape: The answer wasn’t missing. It was off to the side, in a direction you hadn’t opened.
+  steps:
+    - Plot how far x² + c is from zero. With c above 0 the gold curve never touches the ground, so there’s no solution.
+    - Allow a sideways direction for x, the imaginary one. The curve was one slice of a whole sheet.
+    - The sheet touches down at exactly two points. The same extension gives every polynomial its roots (constants aside).
+  try: Open the hidden direction, then slide c through zero and watch the roots meet and turn a corner.
+  fib: Height shows only the size of the answer. The answer is itself a complex number, so its angle is painted on as colour.
+  shows: roots of polynomials, quantum amplitudes, algebraic closure
+  near: [generalise, restrict]
+- id: generalise
+  name: Generalise / specialise
+  short: generalise
+  kind: structures
+  maths: parametrised families, universal properties
+  kat: "throw in dimensions n geometries"
+  from: kat_lean_speak
+  shape: Find the dial the special cases were all sitting on.
+  steps:
+    - Point, line, square and cube look like four things. They’re one recipe (copy, drag, join) stopped at four moments.
+    - Once you have the recipe you needn’t stop at three. The fourth step is a tesseract.
+    - Specialising is turning the dial back to one setting and getting an old friend.
+  try: Go to 4 dimensions. Then switch to “Add a dial” and find the sphere, the octahedron and the cube.
+  fib: The tesseract is a perspective shadow, so its inner cube only looks smaller.
+  shows: n-dimensional geometry, Lᵖ spaces, special cases → universal objects
+  near: [complexify, relate]
+- id: bridge
+  name: Bridge / connect
+  short: bridge
+  kind: structures
+  maths: equivalence, correspondence, duality
+  kat: "Spiral shadows of da higher form…"
+  from: geometry-of-geometry
+  shape: A lamp on top of a painted ball throws its pattern on the floor. Turn the ball and the floor obeys an equation.
+  steps:
+    - Every point of the ball has one shadow on the floor. Only the lamp’s own point has none.
+    - Turning the ball is geometry. The floor’s motion can be written as algebra, one fraction with two numbers in it.
+    - Cross over, do the work on whichever side is easier, and cross back. You get the same answer both ways.
+  try: Tilt to 90°. The dots in the small picture never look at the ball; they come from the formula alone.
+  fib: Nothing, for once. These two really are the same thing. The grand bridges, like Langlands, are far harder and partly conjecture.
+  shows: Möbius maps, Nullstellensatz, Fourier duality, the Langlands program
+  near: [transform, relate, invert]
+- id: glue
+  name: Glue
+  short: glue
+  kind: structures
+  maths: sheaves, manifolds, schemes
+  shape: Local pieces make one whole, if they agree wherever they overlap.
+  steps:
+    - Start with six flat maps, each covering a bit more than its share of the globe.
+    - Bring them together. In the borders, two maps describe the same ground.
+    - If they agree in every overlap, exactly one global picture fits them all. If they don’t, no amount of glue will help.
+  try: Glue them cleanly first, then add disagreement and look at the seams.
+  fib: Sometimes the mismatch can be absorbed by re-labelling each patch. Measuring when it can’t is what cohomology is for.
+  shows: atlases, sheaves, stacks, stitching a panorama
+  near: [fold, fibre, bridge]

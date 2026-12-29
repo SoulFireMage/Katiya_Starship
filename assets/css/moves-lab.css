@@ -1,0 +1,68 @@
+/* Math Moves lab. Colours come from the site theme; the stage stays dark in both modes. */
+.ml { --stage: #17121f; }
+.ml-lead { max-width: 42rem; margin: .5rem auto 1rem; text-align: center; line-height: 1.5; }
+.ml-lead p { margin: .5rem 0; }
+.ml-stage { position: relative; background: var(--stage); border-radius: 6px; overflow: hidden; height: 44vh; height: 44svh; min-height: 260px; }
+#ml-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+#ml-canvas:active { cursor: grabbing; }
+.ml-msg { position: absolute; inset: 0; display: grid; place-content: center; margin: 0; padding: 1rem; text-align: center; color: #cbbfe0; pointer-events: none; }
+.ml-msg[hidden] { display: none; }
+.ml-nav { display: flex; gap: .4rem; padding: .4rem 0; background: var(--bg); }
+.ml-nav button, .ml-nav select, .ml-controls button { font: inherit; color: var(--fg); background: var(--bg_s); border: 1px solid var(--bg3); border-radius: 6px; min-height: 44px; cursor: pointer; }
+.ml-nav button { width: 52px; font-size: 1.5rem; line-height: 1; }
+.ml-nav select { flex: 1; min-width: 0; padding: 0 .6rem; font-size: 1.05rem; }
+.ml-nav button:hover, .ml-controls button:hover { border-color: var(--purple); }
+.ml :is(button, select, input, a):focus-visible { outline: 3px solid var(--purple); outline-offset: 2px; }
+
+.ml-panel[hidden] { display: none; }
+.ml-controls { display: grid; gap: .15rem; }
+.ml-row { display: grid; grid-template-columns: 1fr auto; align-items: baseline; column-gap: .6rem; }
+.ml-row[hidden] { display: none; }
+.ml-row output { font-variant-numeric: tabular-nums; color: var(--fg2); }
+.ml-row .ml-slide { grid-column: 1 / -1; display: flex; align-items: center; gap: .5rem; }
+.ml-row input[type=range] { flex: 1; min-width: 0; height: 32px; margin: 0; accent-color: var(--purple); cursor: pointer; }
+.ml-controls .ml-play { min-height: 36px; width: 44px; padding: 0; }
+.ml-seg { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: .35rem; padding: .25rem 0 .45rem; }
+.ml-seg button { flex: 1 1 auto; padding: .2rem .7rem; }
+.ml-seg button[aria-pressed=true] { background: var(--purple); border-color: var(--purple); color: #fff; }
+.ml-look { display: grid; grid-template-columns: 136px 1fr; gap: .9rem; align-items: center; margin: .6rem 0 1rem; }
+.ml-look.solo { grid-template-columns: 1fr; }
+.ml-look.solo canvas { display: none; }
+#ml-inset { width: 136px; height: 136px; background: var(--stage); border-radius: 6px; }
+#ml-readout { margin: 0; line-height: 1.4; min-height: 5.6em; overflow-wrap: anywhere; display: block; }
+#ml-readout > * { max-width: 100%; }
+
+.ml-move { padding-top: .8rem; border-top: 1px solid var(--bg2); line-height: 1.5; }
+.ml-on .ml-move:not(.is-on) { display: none; }
+.ml-move h2 { font-size: 1.6rem; margin: 0; }
+.ml-move h3 { font-size: 1.1rem; margin: 1rem 0 .3rem; }
+.ml-move p { margin: .6rem 0; }
+.ml-move ol { padding-left: 1.4rem; }
+.ml-move ol li { margin: .35rem 0; }
+.ml-move .ml-maths { margin: 0; color: var(--fg3); font-style: italic; }
+.ml-move .ml-shape { font-size: 1.2rem; line-height: 1.4; }
+.ml-kat { margin: .8rem 0; padding: .6rem .9rem; background: var(--bg_s); border-radius: 6px; font-style: italic; }
+.ml-kat p { margin: 0; display: inline; }
+.ml-kat p::before { content: "“"; } .ml-kat p::after { content: "”"; }
+.ml-kat cite { font-style: normal; margin-left: .5rem; white-space: nowrap; }
+.ml-list { columns: 2; column-gap: 1.5rem; }
+.ml-list a { display: inline-block; padding: .25rem 0; }
+.ml-key span { margin-right: 1rem; white-space: nowrap; }
+.ml-key span::before { content: ""; display: inline-block; width: .7em; height: .7em; border-radius: 50%; margin-right: .35em; background: #b98cff; border: 1px solid var(--fg3); }
+.ml-key .values::before { background: #ffd166; } .ml-key .paths::before { background: #4fd6c4; }
+
+/* phone: the picture stays put while the words scroll under it */
+@media (max-width: 899px) {
+  .ml-on .ml-view { position: sticky; top: 0; z-index: 5; background: var(--bg); }
+  .ml-side { padding-bottom: 5rem; }
+}
+/* a phone on its side has no height to spare */
+@media (max-height: 520px) {
+  .ml-stage { height: 62svh; min-height: 0; }
+  .ml-on .ml-view { position: static; }
+}
+@media (min-width: 900px) {
+  .ml-lab { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(330px, 1fr); gap: 1.6rem; width: min(94vw, 1500px); margin-left: 50%; transform: translateX(-50%); align-items: start; }
+  .ml-view { position: sticky; top: .6rem; }
+  .ml-stage { height: calc(100vh - 6rem); min-height: 420px; max-height: 820px; }
+}
