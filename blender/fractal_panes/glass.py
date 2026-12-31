@@ -22,6 +22,7 @@ from .maths import (X, absolute, apply, average, choose, clamp, cos, cross, dot,
 LIGHT = (("Through", 'RGBA'), ("Matt", 'RGBA'), ("Shiny", 'RGBA'), ("Glow", 'RGBA'), ("Rough", 'FLOAT'), ("Height", 'FLOAT'))
 WAVES = (1 / 640, 1 / 540, 1 / 450)     # red, green and blue, per nanometre
 RELIEF = 0.04
+HELD = ("Fractal Panes", "Fractal Panes Turned")    # the UV maps core.hold() makes
 
 
 FRAME = (("Place", 'VECTOR'), ("U", 'VECTOR'), ("W", 'VECTOR'))
@@ -56,6 +57,22 @@ def film(nanometres, facing, index):
     return 0.5 - v('COSINE', xyz(*(path * w for w in WAVES))) * 0.5
 
 
+def sharpen(spot, view, swing):
+    """The same spot, put back exactly on its view ray.
+
+    Cycles rounds off where a ray lands, which shows as jagged steps when the
+    camera is very close. The ray's direction is far more exact, so slide the spot
+    sideways onto the line from the camera. Rays that did not start at the camera's
+    centre (reflections, depth of field, orthographic views) miss by much more than
+    rounding could explain, and are left alone.
+    """
+    eye, origin = (swing('POINT', xyz(0.0, 0.0, 0.0), start, 'OBJECT') for start in ('CAMERA', 'WORLD'))
+    along = swing('VECTOR', view, 'WORLD', 'OBJECT')
+    exact = eye + along * (dot(spot - eye, along) / high(dot(along, along), 1e-20))
+    rounding = (length(spot) + length(eye) + length(origin)) * 2.5e-7
+    return mix(spot, exact, more(rounding, length(exact - spot)))
+
+
 def slab(i):
     """Where we are on the surface (Coord), and which way the view ray runs beneath it (Ray).
 
@@ -75,8 +92,10 @@ def slab(i):
         axis = swing('VECTOR', axis, 'OBJECT', 'WORLD')
         return normalize(axis - outward * dot(outward, axis))
 
+    spot = sharpen(X(coords["Object"]), view, swing)
+
     def lay(u, w):
-        at = X(coords["Object"])
+        at = spot
         return pack(FRAME, Place=xyz(dot(at, u), dot(at, w)), U=flat(u), W=flat(w))
 
     nx, ny, nz = split(swing('NORMAL', outward, 'WORLD', 'OBJECT'))
@@ -88,8 +107,11 @@ def slab(i):
     box = lay(xyz(top * sign(nz) - end * sign(ny), side * sign(nx)), xyz(0.0, top, side + end))
     along = X(node("ShaderNodeTangent", direction_type='UV_MAP').outputs[0])
     uv = pack(FRAME, Place=X(coords["UV"]), U=along, W=cross(outward, along))
+    # Two maps, one turned a quarter: their tangents give both directions even on a mirrored half.
+    held = pack(FRAME, Place=X(node("ShaderNodeUVMap", uv_map=HELD[0]).outputs[0]), **{
+        axis: X(node("ShaderNodeTangent", direction_type='UV_MAP', uv_map=name).outputs[0]) for axis, name in zip("UW", HELD)})
     at = unpack(FRAME, choose(i["Projection"], {
-        "Box": box, "UV Map": uv, "Flat": lay((1.0, 0.0, 0.0), (0.0, 1.0, 0.0))}))
+        "Box": box, "UV Map": uv, "Flat": lay((1.0, 0.0, 0.0), (0.0, 1.0, 0.0)), "Moving Mesh": held}))
 
     # Snell: bend the view ray into the slab.
     eta = 1.0 / high(i["IOR"], 1.0)

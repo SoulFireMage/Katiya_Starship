@@ -18,7 +18,7 @@ The depth reads best in motion: [parallax.mp4](images/parallax.mp4).
 needs no add-on. Give it a few seconds to start, then orbit, or play the timeline.
 
 **Use it:** in Blender 5.0 or later, *Edit > Preferences > Get Extensions > ⌄ > Install from
-Disk*, and choose `dist/fractal_panes-2.0.0.zip`. Then select an object, press **N** in the
+Disk*, and choose `dist/fractal_panes-2.1.0.zip`. Then select an object, press **N** in the
 viewport, open the **Fractal Panes** tab, and pick a preset. Use Material Preview or
 Rendered view; metal and pearl need something around them to reflect.
 
@@ -28,9 +28,16 @@ Rendered view; metal and pearl need something around them to reflect.
   re-hued by amounts you set. Change the shared pattern and all of them follow. Unlock, and
   each pane keeps its look but becomes independent.
 
-Every slider is an ordinary node socket, so you can keyframe it. To put the glass over an
-existing hull material, set **Behind** to *Own Shader* and plug that shader into the Base
-node's **Backing** socket.
+Every slider is an ordinary node socket, so you can keyframe it.
+
+**On a model that already has materials:** select it, pick the material's slot, and choose
+**Lay Over This Material** instead of a new one. The glass goes on a copy and your own shader
+shows through; the original is kept. *Beneath the Skin* and *Engraved* are made for this. Tick
+*Everywhere It Is Used* in the box at the bottom left to change every object sharing that material.
+
+**On a model that moves:** a rig bends the surface but not the space around it, so the pattern
+would slide. **Hold Pattern to Moving Mesh** (under *Glass, Backing and Mapping*) pins it to the
+resting shape, using two UV maps of its own. Lay Over does this by itself for rigged meshes.
 
 ## What is in it
 
@@ -81,7 +88,15 @@ makes EEVEE recompile, which took about 2.5 s for a two-pane stack.
   poke out of the surface.
 - **Box mapping** has seams where a curved object turns from one side to the next. Use UV
   Map if they show.
-- **Zoom** runs out near 10,000x, where single-precision numbers do.
+- **Zoom has a floor.** Blender's materials work to about seven digits, so every fractal turns to
+  steps in the end. Cycles rounds off where each ray lands, and the glass corrects for that: on a
+  panel 2 units wide, a view 1/30,000th of its width across is still sharp. EEVEE gives out somewhat sooner.
+  *UV Map* and *Moving Mesh* mapping cannot be corrected, so use *Box* or *Flat* for deep zooms.
+  A pane's own **Zoom** slider meets the same floor. More samples do not help.
+- **Moving the camera in enlarges the top pane most.** Deeper panes really are further away.
+- **Iterations** stop at 100. Much past that, Cycles runs out of room and paints the object black.
+  Blender 5.0 can also run out with several panes that are both bent (Twist, Flow, Symmetry) and
+  etched; 5.3 does not.
 - **Iterations and the switches** (Power, Symmetry, Twist, Flow, Pearl) take plain or keyframed
   numbers. Do not plug a texture into them.
 - **Edges: Etched** triples the cost of that pane and all panes above it. Best on the top one.

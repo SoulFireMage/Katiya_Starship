@@ -31,7 +31,8 @@ from mathutils import Color
 from . import fractals, glass, maths
 
 HERE = Path(__file__).parent
-VERSION = 2            # bump when a node group's sockets or insides change
+VERSION = 2            # bump when a node group's sockets change; older materials then stop being editable
+EDITION = 1            # bump when only the slab's insides change; older files are brought up to date
 MAX_PANES = 8
 ROLE = "fp_role"       # custom property tagging our nodes
 
@@ -43,7 +44,7 @@ ANGLE, FACTOR = "ANGLE", "FACTOR"
 
 # (panel, socket name, type, default, min, max, subtype, tooltip)
 SLAB_IN = [
-    ("", "Projection", M, "Box", None, None, None, "Box: from six sides, no UVs needed. UV Map: the active one. Flat: straight down the object's Z"),
+    ("", "Projection", M, "Box", None, None, None, "Box: from six sides, no UVs needed. UV Map: the active one. Flat: straight down the object's Z. Moving Mesh: sticks to a rigged object, once Hold Pattern has been used on it"),
     ("", "Scale", F, 1.0, 0.001, 1000, None, "Size of the whole stack"),
     ("", "Rotation", F, 0.0, -1000, 1000, ANGLE, "Turn the whole stack"),
     ("", "Shift", V, (0, 0, 0), -1000, 1000, None, "Slide the whole stack across the surface"),
@@ -67,7 +68,7 @@ PANE_IN = CHAIN_IN + [
     ("", "Density", F, 0.5, 0.0, 20.0, None, FROM_SLAB),
 
     ("Pattern", "Style", M, "Julia", None, None, None, "Which fractal"),
-    ("Pattern", "Iterations", I, 40, 1, 200, None, "Detail, and the main cost. A plain number only: nothing may be plugged in that varies over the surface"),
+    ("Pattern", "Iterations", I, 40, 1, 100, None, "Detail, and the main cost. A plain number only: nothing may be plugged in that varies over the surface"),
     ("Pattern", "Power", F, 2.0, 1.2, 12.0, None, "Exponent, symmetry or growth, depending on the style"),
     ("Pattern", "Seed", V, (-0.8, 0.156, 0), -10, 10, None, "The numbers that give the fractal its character"),
     ("Pattern", "Symmetry", F, 0.0, 0.0, 24.0, None, "Kaleidoscope folds applied before the fractal; 0 is off"),
@@ -217,11 +218,27 @@ GROUPS |= {name: ("FP " + name, glass.fractal(fractals.DRAW[name]), FRACTAL_IN, 
 
 # ------------------------------------------------------------------ groups
 
+def _fill(tree, role):
+    """Draw a group's insides, between the sockets it already has."""
+    _, build, inputs, _, passed = GROUPS[role]
+    tree.nodes.clear()
+    with maths.drawing(tree):
+        gin = tree.nodes.new("NodeGroupInput")
+        given = {row[1]: maths.X(gin.outputs[row[1]]) for row in inputs}
+        made = build(given) | {name: given[name] for name in passed}
+        gout = tree.nodes.new("NodeGroupOutput")
+        for sock, value in made.items():
+            maths.plug(gout.inputs[sock], value)
+    tree["fp_edition"] = EDITION
+
+
 def ensure_group(role):
     """Return the node group for a role, building it on first use."""
-    name, build, inputs, outputs, passed = GROUPS[role]
+    name, _, inputs, outputs, passed = GROUPS[role]
     for tree in bpy.data.node_groups:
         if tree.get(ROLE) == role and tree.get("fp_version") == VERSION and not tree.library:
+            if role == "SLAB" and tree.get("fp_edition", 0) < EDITION:
+                _fill(tree, role)       # every material in the file shares it, so all of them gain
             return tree
     tree = bpy.data.node_groups.new(name, "ShaderNodeTree")
     try:
@@ -244,13 +261,7 @@ def ensure_group(role):
         kinds = {row[1]: row[2] for row in inputs}
         for sock, kind in (*outputs, *((name, kinds[name]) for name in passed)):
             tree.interface.new_socket(sock, in_out='OUTPUT', socket_type=kind)
-        with maths.drawing(tree):
-            gin = tree.nodes.new("NodeGroupInput")
-            given = {row[1]: maths.X(gin.outputs[row[1]]) for row in inputs}
-            made = build(given) | {name: given[name] for name in passed}
-            gout = tree.nodes.new("NodeGroupOutput")
-            for sock, value in made.items():
-                maths.plug(gout.inputs[sock], value)
+        _fill(tree, role)
         for item, default in menus.items():
             item.default_value = default
     except Exception:
@@ -467,6 +478,8 @@ class Stack:
                 self.add_pane(vals)
         self.set_locked(bool(recipe.get("lock")))
         self.fit_base()
+        if self.base.inputs["Backing"].is_linked:       # glass laid over a material stays so, whatever the preset
+            self.base.inputs["Behind"].default_value = "Own Shader"
         self.show_colour_through()
         if "Depth" in recipe.get("base", {}):
             self.base.inputs["Depth"].default_value = recipe["base"]["Depth"]
@@ -533,6 +546,60 @@ def create(name="Fractal Panes", recipe=None):
         bpy.data.materials.remove(material)
         raise
     return stack
+
+
+def overlay(material, recipe=None):
+    """Copy a material and lay a pane stack over the copy. The original is left as it was."""
+    copy = material.copy()
+    copy.name = material.name + " + Glass"
+    tree = copy.node_tree
+    out = tree and tree.get_output_node('ALL')
+    if not out or not out.inputs["Surface"].is_linked:
+        bpy.data.materials.remove(copy)
+        raise ValueError(f"{material.name} has no surface shader to lay glass over")
+    try:
+        under = out.inputs["Surface"].links[0].from_socket
+        loose = [node for node in tree.nodes if not node.parent and node != out]
+        right = max(node.location.x + node.width for node in loose)
+        for node in loose:
+            node.location.x -= right + 700
+        stack = Stack(copy)
+        for role, label in (("SLAB", "Slab"), ("BASE", "Base"), ("SURFACE", "Surface")):
+            stack._add(role, label)
+        tree.links.new(under, stack.base.inputs["Backing"])
+        tree.links.new(stack.surface.outputs["Shader"], out.inputs["Surface"])
+        stack.apply_recipe(recipe or {"panes": [{}]})
+    except Exception:
+        bpy.data.materials.remove(copy)
+        raise
+    return stack
+
+
+def hold(obj):
+    """Pin the pattern to a mesh's resting shape, so it rides along with rigs and shape keys.
+
+    Lays the unposed mesh out from six sides, in object units, as two UV maps of its own.
+    Maps already on the mesh, and which of them is active, stay as they were.
+    """
+    mesh = obj.data
+    active = mesh.uv_layers.active_index
+    render = next((i for i, layer in enumerate(mesh.uv_layers) if layer.active_render), 0)
+    missing = [name for name in glass.HELD if name not in mesh.uv_layers]
+    if len(mesh.uv_layers) + len(missing) > 8:
+        raise ValueError(f"{obj.name} has no room for two more UV maps (Blender allows 8)")
+    for name in missing:
+        mesh.uv_layers.new(name=name, do_init=False)
+    straight, turned = (mesh.uv_layers[name].uv for name in glass.HELD)
+    for face in mesh.polygons:
+        n = face.normal
+        axis = max(range(3), key=lambda k: abs(n[k]))
+        for corner in face.loop_indices:
+            x, y, z = mesh.vertices[mesh.loops[corner].vertex_index].co
+            u, w = ((y if n.x > 0 else -y, z), (-x if n.y > 0 else x, z), (x if n.z > 0 else -x, y))[axis]
+            straight[corner].vector, turned[corner].vector = (u, w), (w, u)
+    if active >= 0:
+        mesh.uv_layers.active_index = active
+        mesh.uv_layers[render].active_render = True
 
 
 def presets():

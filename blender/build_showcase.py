@@ -95,7 +95,7 @@ def build(path):
         scene.collection.children.link(collection)
 
     materials = {}
-    for i, (name, recipe) in enumerate(core.presets().items()):
+    for i, (name, recipe) in enumerate(list(core.presets().items())[:8]):     # the rest are for laying over a hull of your own
         stack = core.create(name, recipe)
         materials[name] = stack.material
         x, z = (i % 4 - 1.5) * SPACING, (0.5 - i // 4) * SPACING
