@@ -1,10 +1,11 @@
 # Fractal Panes
 
-Layered fractal glass, metal and pearl for Blender, written in Open Shading Language.
+Layered fractal glass, metal and pearl for Blender 5, made of ordinary shader nodes.
 
 Picture a pane of glass with a fractal painted on it, laid over another pane with a
 different fractal, laid over another. Up to eight panes, each with its own fractal, scale,
-colours and finish, on **one** ordinary surface. Works on flat panels and curved hulls.
+colours and finish, on **one** ordinary surface. Works on flat panels and curved hulls, in
+EEVEE and in Cycles.
 
 ![Eight presets](images/gallery.jpg)
 ![On curved hulls](images/hulls.jpg)
@@ -14,11 +15,12 @@ The depth reads best in motion: [parallax.mp4](images/parallax.mp4).
 ## Start here
 
 **Just look:** open `fractal_panes_showcase.blend` and switch the viewport to Rendered. It
-needs no add-on. Play the timeline: the camera slides past, and the depth shows.
+needs no add-on. Give it a few seconds to start, then orbit, or play the timeline.
 
-**Use it:** in Blender 4.2 or later, *Edit > Preferences > Get Extensions > ⌄ > Install from
-Disk*, and choose `dist/fractal_panes-1.0.0.zip`. Then select an object, press **N** in the
-viewport, open the **Fractal Panes** tab, and pick a preset.
+**Use it:** in Blender 5.0 or later, *Edit > Preferences > Get Extensions > ⌄ > Install from
+Disk*, and choose `dist/fractal_panes-2.0.0.zip`. Then select an object, press **N** in the
+viewport, open the **Fractal Panes** tab, and pick a preset. Use Material Preview or
+Rendered view; metal and pearl need something around them to reflect.
 
 - **Surprise Me** rolls a whole new stack. **Contrast Colours** spreads the panes' hues apart.
 - **+** in the preset row saves your own.
@@ -26,9 +28,9 @@ viewport, open the **Fractal Panes** tab, and pick a preset.
   re-hued by amounts you set. Change the shared pattern and all of them follow. Unlock, and
   each pane keeps its look but becomes independent.
 
-Every slider is an ordinary node socket, so you can keyframe it or plug a texture into it.
-To put the glass over an existing hull material, plug that shader into the Base node's
-**Backing** socket and turn up **Use Backing**.
+Every slider is an ordinary node socket, so you can keyframe it. To put the glass over an
+existing hull material, set **Behind** to *Own Shader* and plug that shader into the Base
+node's **Backing** socket.
 
 ## What is in it
 
@@ -38,10 +40,14 @@ To put the glass over an existing hull material, plug that shader into the Base 
 | Bend any of them | Symmetry folds, spiral Twist, noise Flow, Zoom |
 | Paint which part | lines, shapes, bands, veil, cut-out, full sheet |
 | Finishes | enamel, stained glass, metal leaf, mother of pearl, beetle wing, light; or mix your own |
+| Behind the glass | a solid colour, the scene, or a shader of your own |
+
+Each fractal is also a node group of its own (*FP Julia* and so on: point in; colour value,
+line distance and body out), for use in any material.
 
 ## How the depth works
 
-There is only one surface. When a view ray reaches it, the shader bends the ray as glass
+There is only one surface. When a view ray reaches it, the material bends the ray as glass
 would (Snell's law) and works out where it would cross a pane at depth *d*:
 
     spot on pane = spot on surface + sideways travel per unit depth x d
@@ -50,32 +56,38 @@ Each pane draws its fractal at its own spot. Deeper panes slide further as you m
 is exactly the cue your eyes use. A test places real geometry at the same depth and checks
 that the two pictures line up to within half a pixel.
 
-Panes also drop shadows on those below, and the glass tints with depth. There are no
-caustics and no real refraction bounces, which is why it stays quick.
+Panes also darken those below, close to their paint, and the glass tints with depth. There
+are no caustics and no real refraction bounces, which is why it stays quick.
+
+## Speed
+
+Measured on an NVIDIA A10G, 960 x 960, 32 samples in EEVEE and 64 in Cycles (CUDA):
+
+TIMES
+
+@@EDITS@@
 
 ## Limits worth knowing
 
-- **Cycles only.** EEVEE cannot run OSL. *Bake EEVEE Preview* makes a stand-in with live
-  depth but a frozen pattern, no shadows between panes, and only approximate pearl. Bake
-  again after edits.
-- **GPU:** Cycles runs OSL on NVIDIA cards through OptiX, not CUDA, HIP, Metal or oneAPI. On
-  other cards use the CPU.
+- **Blender 5.0 or later.** Fractals need loops, and materials only gained those in 5.0.
 - **Depth is painted, not modelled.** Edges and silhouettes stay flat, and a pane cannot
   poke out of the surface.
 - **Box mapping** has seams where a curved object turns from one side to the next. Use UV
-  mapping if they show.
+  Map if they show.
 - **Zoom** runs out near 10,000x, where single-precision numbers do.
-- **Cost** grows with the number of panes times Iterations, though a pane that is fully
-  hidden is skipped. *Shadow* above 0 doubles a pane;
-  *Etch* triples it. Two to four panes is the sweet spot, and past five the eye stops
-  separating them.
-- **First GPU render is slow.** Cycles compiled for about four minutes on the cards tested
-  (L4, A10G), once. After that a new or edited stack added no noticeable delay.
-- **Eight see-through panes on a GPU:** Cycles gives OSL 1024 bytes per shading point for
-  reflections, and drops what does not fit. Four half-transparent enamel-and-pearl panes over
-  one spot rendered correctly; eight metal or pearl ones did not. Opaque paint is safe at any
-  count, because hidden panes take no room. The CPU has no such limit.
+- **Iterations and the switches** (Power, Symmetry, Twist, Flow, Pearl) take plain or keyframed
+  numbers. Do not plug a texture into them.
+- **Edges: Etched** triples the cost of that pane and all panes above it. Best on the top one.
+- **Two to four panes** is the sweet spot. Past five the eye stops separating them.
+- **Own Shader** is dimmed by the paint and glass above it, but not coloured by them: Blender
+  has no node that tints a finished shader.
+- **On a CPU** Cycles is several times slower than version 1 was on the heaviest presets,
+  because nodes cannot stop a loop early.
 - Pearl colour is thin-film interference worked out at three wavelengths, not a full spectrum.
+
+Version 1 was written in Open Shading Language. It is in this repository's history; it looked
+the same, but ran only in Cycles, on the CPU or through OptiX after minutes of compiling.
+Materials made with it still render, but the panel no longer edits them. Saved presets load.
 
 ## For tinkering
 
@@ -88,17 +100,15 @@ caustics and no real refraction bounces, which is why it stays quick.
 
 | File | |
 |---|---|
-| `fractal_panes/shaders/` | the OSL: Space (where and which way), Pane, Base, Surface |
+| `fractal_panes/maths.py` | lets node graphs be written as arithmetic |
+| `fractal_panes/fractals.py` | the eleven fractals, a dozen or two lines each; add yours here |
+| `fractal_panes/glass.py` | the slab, pane, backing and top surface |
 | `fractal_panes/core.py` | builds and edits stacks |
-| `fractal_panes/preview.py` | the EEVEE stand-in |
 | `build_showcase.py` | regenerates the showcase file |
-| `tests/` | `test_fractal_panes.py`; for NVIDIA cards, `check_gpu.py` and `diagnose_gpu.py` |
+| `tests/` | `test_fractal_panes.py`, and `check_gpu.py` to time every preset on your own card |
 
 Run the tests with:
 
     blender -b --factory-startup --python-exit-code 1 --python blender/tests/test_fractal_panes.py
-
-Blender from PyPI (`pip install bpy`) can render saved files, but cannot compile OSL, so make
-stacks in ordinary Blender.
 
 Licence: GPL-3.0-or-later, as Blender add-ons must be.
