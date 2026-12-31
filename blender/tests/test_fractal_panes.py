@@ -76,16 +76,16 @@ class Wiring(unittest.TestCase):
         stack = core.create("t", {"panes": [{"Style": "Julia"}, {"Style": "Newton", "Depth": 0.2},
                                             {"Style": "Nebula", "Depth": 0.4}]})
         styles = lambda: [stack.effective(i)["Style"] for i in range(len(stack.panes))]
-        self.assertEqual(styles(), [1, 5, 10])
+        self.assertEqual(styles(), ["Julia", "Newton", "Nebula"])
         stack.move_pane(stack.panes[2], -1)
-        self.assertEqual(styles(), [1, 10, 5])
+        self.assertEqual(styles(), ["Julia", "Nebula", "Newton"])
         self.assertEqual(self.depths(stack), [0, 0.2, 0.4])
         stack.move_pane(stack.panes[0], 1)
-        self.assertEqual(styles(), [10, 1, 5])
+        self.assertEqual(styles(), ["Nebula", "Julia", "Newton"])
         stack.move_pane(stack.panes[0], -1)     # already at the top: nothing happens
-        self.assertEqual(styles(), [10, 1, 5])
+        self.assertEqual(styles(), ["Nebula", "Julia", "Newton"])
         stack.remove_pane(stack.panes[1])
-        self.assertEqual(styles(), [10, 5])
+        self.assertEqual(styles(), ["Nebula", "Newton"])
         stack.remove_pane(stack.panes[1])
         with self.assertRaises(ValueError):
             stack.remove_pane(stack.panes[0])
@@ -100,7 +100,7 @@ class Wiring(unittest.TestCase):
         self.assertTrue(stack.locked)
         before = [stack.effective(i) for i in range(3)]
         self.assertEqual([v["Scale"] for v in before], [2, 1, 0.5])
-        self.assertEqual([v["Style"] for v in before], [4, 4, 4])
+        self.assertEqual([v["Style"] for v in before], ["Phoenix"] * 3)
         self.assertEqual([v["Pearl"] for v in before], [0, 1, 0], "finish stays per pane")
         stack.set_locked(False)
         self.assertEqual([stack.effective(i) for i in range(3)], before)
@@ -138,7 +138,12 @@ class Wiring(unittest.TestCase):
             for pair in zip(a, b):
                 self.assert_same(*pair)
         else:
-            self.assertAlmostEqual(a, b, places=4)
+            self.assertEqual(a, b) if isinstance(a, str) else self.assertAlmostEqual(a, b, places=4)
+
+    def test_presets_from_version_1_still_load(self):
+        stack = core.create("t", {"panes": [{"Style": 7, "Coverage": 4, "Etch": 0.5}, {"Style": 9, "Etch": 0}]})
+        got = [(v["Style"], v["Coverage"], v["Edges"]) for v in map(stack.effective, range(2))]
+        self.assertEqual(got, [("Hyperbolic", "Cut-out", "Etched"), ("Hull Plating", "Lines", "Flat")])
 
     def test_groups_are_shared(self):
         for _ in range(3):
@@ -162,15 +167,17 @@ class Wiring(unittest.TestCase):
         ops = bpy.ops.fractal_panes
         ops.new(preset="Gilded Lace")
         ops.add()
-        ops.style(choice="7")
-        ops.coverage(choice="2")
+        ops.style(choice="Hyperbolic")
+        ops.coverage(choice="Bands")
         ops.finish(choice="Beetle Wing")
         ops.lock()
         ops.contrast()
         ops.move(index=1, step=-1)
         ops.remove(index=0)
         ops.lock()
-        ops.projection(choice="0")
+        ops.projection(choice="UV Map")
+        ops.edges(choice="Etched")
+        ops.behind(choice="See-through")
         ops.random(seed=4)
         ops.load(preset="Frost")
         stack = core.Stack.find(bpy.context.object.active_material)
@@ -184,7 +191,7 @@ class Pictures(unittest.TestCase):
         return (light * np.arange(light.shape[1])).sum() / light.sum(), (light.T * np.arange(light.shape[0])).sum() / light.sum()
 
     def test_every_style_draws_something(self):
-        for _, name, *_ in core.STYLES:
+        for name, *_ in core.STYLES:
             with self.subTest(name):
                 scene(samples=4)
                 tile(core.create(name, {**PLAIN, "panes": [{"Style": name, "Coverage": "Full Sheet", "Finish": "Light",
@@ -253,7 +260,7 @@ class Pictures(unittest.TestCase):
         green = stack.tree.nodes.new("ShaderNodeEmission")
         green.inputs[0].default_value = (0, 1, 0, 1)
         stack.tree.links.new(green.outputs[0], stack.base.inputs["Backing"])
-        stack.base.inputs["Use Backing"].default_value = 1
+        stack.base.inputs["Behind"].default_value = "Own Shader"
         tile(stack)
         red, leak, _ = shoot().mean(axis=(0, 1))
         self.assertGreater(red, 0.99)
@@ -322,7 +329,7 @@ class Eevee(unittest.TestCase):
 
     def test_stained_glass_keeps_its_colour(self):
         scene(samples=16, engine='BLENDER_EEVEE')
-        tile(core.create("t", {**PLAIN, "base": {"See Through": 1}, "panes": [
+        tile(core.create("t", {**PLAIN, "base": {"Behind": "See-through"}, "panes": [
             {"Coverage": "Full Sheet", "Finish": "Stained Glass", "Color A": (1, 0, 0), "Color B": (1, 0, 0),
              "Color C": (1, 0, 0)}]}))
         red, green, _ = shoot().mean(axis=(0, 1))

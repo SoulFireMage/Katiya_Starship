@@ -36,13 +36,14 @@ MAX_PANES = 8
 ROLE = "fp_role"       # custom property tagging our nodes
 
 FROM_SLAB = "From the Slab node"      # also marks sockets the user never types into
-F, I, V, C, S, B = ("NodeSocketFloat", "NodeSocketInt", "NodeSocketVector",
-                    "NodeSocketColor", "NodeSocketShader", "NodeSocketBundle")
+F, I, V, C, S, B, M = ("NodeSocketFloat", "NodeSocketInt", "NodeSocketVector",
+                       "NodeSocketColor", "NodeSocketShader", "NodeSocketBundle",
+                       "NodeSocketMenu")
 ANGLE, FACTOR = "ANGLE", "FACTOR"
 
 # (panel, socket name, type, default, min, max, subtype, tooltip)
 SLAB_IN = [
-    ("", "Projection", I, 1, 0, 2, None, "0: UV map. 1: box, from object space. 2: flat, object XY"),
+    ("", "Projection", M, "Box", None, None, None, "Box: from six sides, no UVs needed. UV Map: the active one. Flat: straight down the object's Z"),
     ("", "Scale", F, 1.0, 0.001, 1000, None, "Size of the whole stack"),
     ("", "Rotation", F, 0.0, -1000, 1000, ANGLE, "Turn the whole stack"),
     ("", "Shift", V, (0, 0, 0), -1000, 1000, None, "Slide the whole stack across the surface"),
@@ -65,7 +66,7 @@ PANE_IN = CHAIN_IN + [
     ("", "Glass Tint", C, (0.75, 0.92, 0.95, 1), None, None, None, FROM_SLAB),
     ("", "Density", F, 0.5, 0.0, 20.0, None, FROM_SLAB),
 
-    ("Pattern", "Style", I, 1, 0, 10, None, "Which fractal. The sidebar panel shows them by name"),
+    ("Pattern", "Style", M, "Julia", None, None, None, "Which fractal"),
     ("Pattern", "Iterations", I, 40, 1, 200, None, "Detail, and the main cost. A plain number only: nothing may be plugged in that varies over the surface"),
     ("Pattern", "Power", F, 2.0, 1.2, 12.0, None, "Exponent, symmetry or growth, depending on the style"),
     ("Pattern", "Seed", V, (-0.8, 0.156, 0), -10, 10, None, "The numbers that give the fractal its character"),
@@ -87,7 +88,7 @@ PANE_IN = CHAIN_IN + [
     ("Colour", "Phase", F, 0.0, -1000, 1000, None, "Slide the colours along. Animate it for shimmer"),
     ("Colour", "Hue Shift", F, 0.0, -1.0, 1.0, None, "Rotate all three colours round the wheel"),
 
-    ("Coverage", "Coverage", I, 0, 0, 5, None, "Which part is painted: 0 lines, 1 shapes, 2 bands, 3 veil, 4 all but lines, 5 full sheet"),
+    ("Coverage", "Coverage", M, "Lines", None, None, None, "Which part of the fractal is painted"),
     ("Coverage", "Amount", F, 0.3, 0.0, 1.0, FACTOR, "How much is painted"),
     ("Coverage", "Softness", F, 0.2, 0.0, 1.0, FACTOR, "Feather the painted edge"),
     ("Coverage", "Opacity", F, 1.0, 0.0, 1.0, FACTOR, ""),
@@ -98,7 +99,8 @@ PANE_IN = CHAIN_IN + [
     ("Finish", "Film", F, 420.0, 50.0, 1500.0, None, "Pearl film thickness in nanometres. Thicker gives more, tighter colours"),
     ("Finish", "Glow", F, 0.0, 0.0, 100.0, None, "Light given off"),
     ("Finish", "Roughness", F, 0.25, 0.0, 1.0, FACTOR, ""),
-    ("Finish", "Etch", F, 0.0, -2.0, 2.0, None, "Raise (or, below zero, cut) the pattern's edges. Triples the cost of this pane and every pane above it, so it is best kept to the top one"),
+    ("Finish", "Edges", M, "Flat", None, None, None, "Etched gives the pattern raised or cut edges. It triples the cost of this pane and every pane above it, so it is best kept to the top one"),
+    ("Finish", "Etch", F, 0.0, -2.0, 2.0, None, "How far Etched edges are raised, or, below zero, cut"),
     ("Finish", "Shadow", F, 0.3, 0.0, 1.0, FACTOR, "Darkens the panes below, close to this one's paint. Costs nothing extra"),
 ]
 PANE_OUT = [("Light", B), ("Color", C), ("Alpha", F), ("Value", F)]
@@ -109,11 +111,12 @@ BASE_IN = CHAIN_IN + [
     ("", "Density", F, 0.5, 0.0, 20.0, None, FROM_SLAB),
     ("", "Size", F, 1.0, None, None, None, FROM_SLAB),
     ("", "Color", C, (0.02, 0.03, 0.05, 1), None, None, None, ""),
-    ("", "See Through", F, 0.0, 0.0, 1.0, FACTOR, "0 is a solid backing. 1 is open glass with the scene behind it"),
+    ("", "Behind", M, "Solid", None, None, None, "What lies under the glass: a solid colour, the scene behind it, or a shader of your own"),
+    ("", "See Through", F, 1.0, 0.0, 1.0, FACTOR, "How clear See-through glass is"),
     ("", "Metallic", F, 0.0, 0.0, 1.0, FACTOR, ""),
     ("", "Roughness", F, 0.3, 0.0, 1.0, FACTOR, ""),
     ("", "Backing", S, None, None, None, None, "Any shader of yours, to lie under the glass"),
-    ("", "Use Backing", F, 0.0, 0.0, 1.0, FACTOR, "0 uses the settings here. 1 uses the shader plugged into Backing"),
+    ("", "Use Backing", F, 1.0, 0.0, 1.0, FACTOR, "For Own Shader: 0 is the solid colour, 1 is your shader"),
     ("", "Depth", F, 0.0, 0.0, 20.0, None, "How deep the backing lies. Reset to just under the deepest pane whenever panes are added, moved or locked"),
 ]
 SURFACE_IN = [
@@ -125,41 +128,40 @@ SURFACE_IN = [
     ("", "Film", F, 380.0, 50.0, 1500.0, None, "Sheen film thickness in nanometres"),
 ]
 
-# id, name, tooltip, labels for (Power, Seed), starting values
+# name, tooltip, labels for (Power, Seed), starting values
 STYLES = [
-    (0, "Mandelbrot", "The original; raise Power for more lobes", ("Power", None),
+    ("Mandelbrot", "The original; raise Power for more lobes", ("Power", None),
      dict(Power=2, Centre=(-0.6, 0, 0), Scale=0.8, Iterations=40)),
-    (1, "Julia", "Dust, dragons and dendrites, all from two seed numbers", ("Power", "Constant"),
+    ("Julia", "Dust, dragons and dendrites, all from two seed numbers", ("Power", "Constant"),
      dict(Power=2, Seed=(-0.8, 0.156, 0), Scale=0.7, Iterations=40)),
-    (2, "Burning Ship", "Masts and rigging. Look near its bow for the fleet", ("Power", None),
+    ("Burning Ship", "Masts and rigging. Look near its bow for the fleet", ("Power", None),
      dict(Power=2, Centre=(-1.755, -0.03, 0), Zoom=14, Rotation=math.pi, Iterations=48)),
-    (3, "Tricorn", "Three-cornered cousin of the Mandelbrot", ("Power", None),
+    ("Tricorn", "Three-cornered cousin of the Mandelbrot", ("Power", None),
      dict(Power=2, Scale=0.6, Iterations=40)),
-    (4, "Phoenix", "Julia with memory: feathered flames", (None, "Constant, Memory"),
+    ("Phoenix", "Julia with memory: feathered flames", (None, "Constant, Memory"),
      dict(Seed=(0.5667, -0.5, 0), Scale=0.75, Rotation=math.pi / 2, Iterations=40)),
-    (5, "Newton", "Basins of attraction, braided at every border", ("Roots", "Relaxation"),
+    ("Newton", "Basins of attraction, braided at every border", ("Roots", "Relaxation"),
      dict(Power=3, Seed=(0, 0, 0), Scale=0.6, Iterations=16)),
-    (6, "Apollonian", "Circles packed in circles. Tiles endlessly", (None, "Packing"),
+    ("Apollonian", "Circles packed in circles. Tiles endlessly", (None, "Packing"),
      dict(Seed=(0, 0, 0), Scale=0.6, Iterations=9)),
-    (7, "Hyperbolic", "Regular tiling of the Poincare disc", ("Polygon sides", "Tiles per corner"),
+    ("Hyperbolic", "Regular tiling of the Poincare disc", ("Polygon sides", "Tiles per corner"),
      dict(Power=5, Seed=(4, 0, 0), Scale=0.95, Iterations=14)),
-    (8, "Kaleidoscope", "Fold, turn, enlarge, repeat: snowflakes and lace", ("Growth", "Offset, Offset, Turn"),
+    ("Kaleidoscope", "Fold, turn, enlarge, repeat: snowflakes and lace", ("Growth", "Offset, Offset, Turn"),
      dict(Power=3.0, Seed=(0.4, -0.5, 0.2), Symmetry=6, Scale=1.1, Iterations=5)),
-    (9, "Hull Plating", "Plates split into plates. Tiles endlessly", (None, "Density, Variant"),
+    ("Hull Plating", "Plates split into plates. Tiles endlessly", (None, "Density, Variant"),
      dict(Seed=(0, 0, 0), Scale=0.8, Iterations=5)),
-    (10, "Nebula", "Cloud folded through itself. Tiles endlessly", ("Folding", "Where, Where, Time"),
+    ("Nebula", "Cloud folded through itself. Tiles endlessly", ("Folding", "Where, Where, Time"),
      dict(Power=1.4, Seed=(0, 0, 0), Scale=0.8, Iterations=6)),
 ]
-STYLE_ID = {name: i for i, name, *_ in STYLES}
+STYLE = {row[0]: row for row in STYLES}
 COVERAGES = [
-    (0, "Lines", "Only the lines of the design"),
-    (1, "Shapes", "The solid bodies"),
-    (2, "Bands", "Contour stripes; Bands sets how many"),
-    (3, "Veil", "A gradual wash that follows the pattern"),
-    (4, "Cut-out", "Everything except the lines"),
-    (5, "Full Sheet", "The whole pane; use with Stain or low Opacity"),
+    ("Lines", "Only the lines of the design"),
+    ("Shapes", "The solid bodies"),
+    ("Bands", "Contour stripes; Bands sets how many"),
+    ("Veil", "A gradual wash that follows the pattern"),
+    ("Cut-out", "Everything except the lines"),
+    ("Full Sheet", "The whole pane; use with Stain or low Opacity"),
 ]
-COVERAGE_ID = {name: i for i, name, _ in COVERAGES}
 FINISHES = {
     "Enamel": dict(Stain=0, Metallic=0, Pearl=0, Glow=0, Roughness=0.35, Etch=0),
     "Stained Glass": dict(Stain=1, Metallic=0, Pearl=0, Glow=0, Etch=0, Shadow=0),
@@ -184,29 +186,33 @@ RELAY_IN += [("", step, F, 1.0 if step == "Step Scale" else 0.0, None, None, Non
 FRACTAL_IN = [("", "Point", V, (0, 0, 0), None, None, None, ""),
               *(("", *_rows[name][1:]) for name in ("Iterations", "Power", "Seed"))]
 FRACTAL_OUT = [("Value", F), ("Line", F), ("Body", F)]
+COVER_IN = [*(("", *_rows[name][1:]) for name in ("Coverage", "Amount", "Softness", "Bands", "Phase")),
+            *(("", name, F, 0.0, None, None, None, "") for name, _ in FRACTAL_OUT)]
 
 
 def _relay(i):
+    # A menu socket learns its choices from a node it feeds, so show the relay both choosers.
+    for role, menu in (("CHOOSER", "Style"), ("COVER", "Coverage")):
+        maths.group(ensure_group(role), **{menu: i[menu]})
     sums = {'ADD': lambda a, b: a + b, 'MULTIPLY': lambda a, b: a * b}
     return {name: i[name] for name in LOCK_COPY} | {
         name: sums[how](i[name], i[STEP_OF[name]]) for name, how in LOCK_STEP.items()}
 
 
-def _pane(i):
-    return glass.pane(i, {number: ensure_group(name) for number, name, *_ in STYLES})
-
-
 # role -> (group name, builder, inputs, outputs, inputs also passed straight out)
 GROUPS = {
     "SLAB": ("FP Slab", glass.slab, SLAB_IN, SLAB_OUT, ("Glass Tint", "Density", "Scale", *STEP_OF.values())),
-    "PANE": ("FP Pane", _pane, PANE_IN, PANE_OUT, ()),
+    "PANE": ("FP Pane", lambda i: glass.pane(i, ensure_group("CHOOSER"), ensure_group("COVER")), PANE_IN, PANE_OUT, ()),
     "BASE": ("FP Base", glass.base, BASE_IN, [("Shader", S)], ()),
     "SURFACE": ("FP Surface", glass.surface, SURFACE_IN, [("Shader", S)], ()),
     "RELAY": ("FP Relay", _relay, RELAY_IN, [(row[1], row[2]) for row in RELAY_IN if not row[1].startswith("Step ")], ()),
+    "CHOOSER": ("FP Fractal", lambda i: glass.chooser(i, {row[0]: ensure_group(row[0]) for row in STYLES}),
+                [("", *_rows["Style"][1:]), *FRACTAL_IN], FRACTAL_OUT, ()),
+    "COVER": ("FP Cover", glass.cover, COVER_IN, [("Paint", F), ("Shade", F)], ()),
 }
 # Each fractal is a group of its own, usable by itself in any material.
 GROUPS |= {name: ("FP " + name, glass.fractal(fractals.DRAW[name]), FRACTAL_IN, FRACTAL_OUT, ())
-           for _, name, *_ in STYLES}
+           for name, *_ in STYLES}
 
 
 # ------------------------------------------------------------------ groups
@@ -219,7 +225,7 @@ def ensure_group(role):
             return tree
     tree = bpy.data.node_groups.new(name, "ShaderNodeTree")
     try:
-        panels = {}
+        panels, menus = {}, {}
         for title, sock, kind, default, low, high, subtype, tip in inputs:
             if title and title not in panels:
                 panels[title] = tree.interface.new_panel(title, default_closed=title != "Pattern")
@@ -229,7 +235,9 @@ def ensure_group(role):
                 item.subtype = subtype
             if low is not None:
                 item.min_value, item.max_value = low, high
-            if default is not None:
+            if kind == M:
+                menus[item] = default       # it has no choices yet; the nodes inside will supply them
+            elif default is not None:
                 item.default_value = default
             if tip in {FROM_SLAB, ABOVE} or kind == S:
                 item.hide_value = True
@@ -243,6 +251,8 @@ def ensure_group(role):
             gout = tree.nodes.new("NodeGroupOutput")
             for sock, value in made.items():
                 maths.plug(gout.inputs[sock], value)
+        for item, default in menus.items():
+            item.default_value = default
     except Exception:
         bpy.data.node_groups.remove(tree)
         raise
@@ -364,7 +374,7 @@ class Stack:
 
     def show_colour_through(self):
         """EEVEE's quick transparency is colourless. See-through glass needs the blended kind."""
-        clear = self.base.inputs["See Through"].default_value > 0
+        clear = self.base.inputs["Behind"].default_value == "See-through"
         self.material.surface_render_method = 'BLENDED' if clear else 'DITHERED'
 
     # -- locking
@@ -463,8 +473,9 @@ class Stack:
 
 
 def _plain(value):
-    return tuple(round(x, 6) for x in value) if hasattr(value, "__len__") else (
-        round(value, 6) if isinstance(value, float) else value)
+    if isinstance(value, float):
+        return round(value, 6)
+    return value if isinstance(value, (int, str)) else tuple(round(x, 6) for x in value)
 
 
 def get_values(node):
@@ -472,16 +483,18 @@ def get_values(node):
 
 
 def set_values(node, values, reset=True):
-    """Write a dict of socket values. Names (styles, coverages, finishes) are accepted for numbers."""
+    """Write a dict of socket values. "Finish" may be given to load one of FINISHES."""
     values = dict(values)
     role = node.get(ROLE)
-    if isinstance(values.get("Style"), str):
-        style = STYLES[STYLE_ID[values["Style"]]]
-        values = {**style[4], **values, "Style": style[0]}
-    if isinstance(values.get("Coverage"), str):
-        values["Coverage"] = COVERAGE_ID[values["Coverage"]]
+    for sock, table in (("Style", STYLES), ("Coverage", COVERAGES)):
+        if isinstance(values.get(sock), int):       # presets saved by version 1 used numbers
+            values[sock] = table[values[sock]][0]
+    if "Style" in values and reset:
+        values = {**STYLE[values["Style"]][3], **values}
     if "Finish" in values:
         values = {**FINISHES[values.pop("Finish")], **values}
+    if role == "PANE" and "Etch" in values:
+        values.setdefault("Edges", "Etched" if values["Etch"] else "Flat")
     if reset:
         defaults = {row[1]: row[3] for row in GROUPS[role][2] if row[3] is not None}
         values = {**defaults, **values}
@@ -496,10 +509,10 @@ def set_values(node, values, reset=True):
         sock.default_value = int(value) if sock.type == 'INT' else value
 
 
-def set_style(node, style_id):
+def set_style(node, style):
     """Switch fractal and load numbers that suit it, leaving colour, finish and depth alone."""
-    start = {"Seed": (0, 0, 0), "Centre": (0, 0, 0), "Zoom": 1.0, "Symmetry": 0.0, "Rotation": 0.0, **STYLES[style_id][4]}
-    set_values(node, {**start, "Style": style_id}, reset=False)
+    start = {"Seed": (0, 0, 0), "Centre": (0, 0, 0), "Zoom": 1.0, "Symmetry": 0.0, "Rotation": 0.0, **STYLE[style][3]}
+    set_values(node, {**start, "Style": style}, reset=False)
 
 
 def create(name="Fractal Panes", recipe=None):
@@ -544,9 +557,8 @@ def contrast(stack):
 
 def random_pane(rng, depth=0.0, deepest=False):
     """A pane with taste: the ranges are narrow enough that most results are usable."""
-    style = rng.choice([s for s in STYLES if s[1] not in {"Tricorn", "Burning Ship"}])
-    start = dict(style[4])
-    name = style[1]
+    style = rng.choice([s for s in STYLES if s[0] not in {"Tricorn", "Burning Ship"}])
+    name, start = style[0], dict(style[3])
     if name == "Julia":
         start["Seed"] = rng.choice([(-0.8, 0.156, 0), (-0.4, 0.6, 0), (0.285, 0.01, 0), (-0.7269, 0.1889, 0),
                                     (-0.835, -0.2321, 0), (0, -0.8, 0), (-0.1, 0.651, 0)])
@@ -566,7 +578,7 @@ def random_pane(rng, depth=0.0, deepest=False):
     for colour, turn in zip(colours, (0, rng.uniform(0.05, 0.15), rng.uniform(-0.15, -0.05))):
         colour.hsv = ((base + turn) % 1.0, rng.uniform(0.35, 0.9), rng.uniform(0.4, 1.0))
     return {
-        **start, "Style": style[0], "Coverage": cover, "Depth": depth,
+        **start, "Style": name, "Coverage": cover, "Depth": depth,
         "Amount": rng.uniform(0.01, 0.06) if linear else rng.uniform(0.35, 0.55),
         "Softness": 0.03 if linear else 0.2, "Bands": 1.5 if linear else rng.uniform(2, 5),
         "Rotation": start.get("Rotation", 0.0) + rng.uniform(-0.5, 0.5),

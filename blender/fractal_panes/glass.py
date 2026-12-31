@@ -15,7 +15,7 @@ reflections than one.
 """
 import math
 
-from .maths import (X, absolute, apply, average, clamp, cos, cross, dot, equal, f, floor, fract, group, high, length,
+from .maths import (X, absolute, apply, average, choose, clamp, cos, cross, dot, equal, f, floor, fract, group, high, length,
                     less, ln, low, madd, mix, more, node, normalize, plug, smoothstep, split, sqrt, tint, turn, v,
                     when, xyz)
 
@@ -24,20 +24,23 @@ WAVES = (1 / 640, 1 / 540, 1 / 450)     # red, green and blue, per nanometre
 RELIEF = 0.04
 
 
-def pack(**values):
+FRAME = (("Place", 'VECTOR'), ("U", 'VECTOR'), ("W", 'VECTOR'))
+
+
+def pack(kinds, **values):
     made = node("NodeCombineBundle")
-    for name, kind in LIGHT:
+    for name, kind in kinds:
         made.bundle_items.new(kind, name)
         plug(made.inputs[name], values.get(name, 0.0))
     return X(made.outputs[0])
 
 
-def unpack(bundle):
+def unpack(kinds, bundle):
     made = node("NodeSeparateBundle")
-    for name, kind in LIGHT:
+    for name, kind in kinds:
         made.bundle_items.new(kind, name)
     plug(made.inputs[0], bundle)
-    return {name: X(made.outputs[name]) for name, _ in LIGHT}
+    return {name: X(made.outputs[name]) for name, _ in kinds}
 
 
 def _facing():
@@ -74,7 +77,7 @@ def slab(i):
 
     def lay(u, w):
         at = X(coords["Object"])
-        return dict(place=xyz(dot(at, u), dot(at, w)), u=flat(u), w=flat(w))
+        return pack(FRAME, Place=xyz(dot(at, u), dot(at, w)), U=flat(u), W=flat(w))
 
     nx, ny, nz = split(swing('NORMAL', outward, 'WORLD', 'OBJECT'))
     ax, ay, az = absolute(nx), absolute(ny), absolute(nz)
@@ -84,9 +87,9 @@ def slab(i):
     sign = lambda a: more(a, 0.0) * 2.0 - 1.0
     box = lay(xyz(top * sign(nz) - end * sign(ny), side * sign(nx)), xyz(0.0, top, side + end))
     along = X(node("ShaderNodeTangent", direction_type='UV_MAP').outputs[0])
-    uv = dict(place=X(coords["UV"]), u=along, w=cross(outward, along))
-    at = when(equal(i["Projection"], 2), lay((1.0, 0.0, 0.0), (0.0, 1.0, 0.0)), box)
-    at = when(equal(i["Projection"], 0), uv, at)
+    uv = pack(FRAME, Place=X(coords["UV"]), U=along, W=cross(outward, along))
+    at = unpack(FRAME, choose(i["Projection"], {
+        "Box": box, "UV Map": uv, "Flat": lay((1.0, 0.0, 0.0), (0.0, 1.0, 0.0))}))
 
     # Snell: bend the view ray into the slab.
     eta = 1.0 / high(i["IOR"], 1.0)
@@ -95,9 +98,9 @@ def slab(i):
     slide = -eta / deep
     spun = -i["Rotation"]
     size = high(i["Scale"], 1e-6)
-    rx, ry, _ = split(turn(xyz(dot(view, at["u"]) * slide, dot(view, at["w"]) * slide), spun))
-    white = pack(Through=1.0)
-    return {"Light": white, "Coord": turn(at["place"] - i["Shift"], spun) / size, "Ray": xyz(rx, ry, 1.0 / deep)}
+    rx, ry, _ = split(turn(xyz(dot(view, at["U"]) * slide, dot(view, at["W"]) * slide), spun))
+    white = pack(LIGHT, Through=1.0)
+    return {"Light": white, "Coord": turn(at["Place"] - i["Shift"], spun) / size, "Ray": xyz(rx, ry, 1.0 / deep)}
 
 
 def fractal(draw):
@@ -107,33 +110,38 @@ def fractal(draw):
     return build
 
 
-def cover(kind, mark, amount, softness, bands, phase):
-    """How much of the pane is painted here, and how much of it lies in the paint's shadow."""
-    value, line, body = mark["v"], mark["line"], mark["body"]
-    soft = high(softness, 1e-4)
+def chooser(i, styles):
+    """Any of the fractals, by name. styles: name -> node group."""
+    out = {name: group(tree, **{k: i[k] for k in ("Point", "Iterations", "Power", "Seed")})
+           for name, tree in styles.items()}
+    mark = choose(i["Style"], {name: xyz(o["Value"], o["Line"], o["Body"]) for name, o in out.items()})
+    return dict(zip(("Value", "Line", "Body"), split(mark)))
+
+
+def cover(i):
+    """How much of the pane is painted here, and how much lies in the paint's shadow."""
+    value, line, body, amount = i["Value"], i["Line"], i["Body"], i["Amount"]
+    soft = high(i["Softness"], 1e-4)
     wide = soft + 0.25
     edge = amount * 0.2
-    stripe = absolute(fract(madd(value, bands, phase)) - 0.5) * 2.0
+    stripe = absolute(fract(madd(value, i["Bands"], i["Phase"])) - 0.5) * 2.0
 
-    def outside(s): return 1.0 - smoothstep(edge, madd(s, 0.2, edge), line)
-    def shape(s): return high(body, 1.0 - smoothstep(0.0, s * 0.2, line))
-    def band(s): return 1.0 - smoothstep(amount - s * 0.5, madd(s, 0.5, amount), stripe)
+    def lines(s): return 1.0 - smoothstep(edge, madd(s, 0.2, edge), line)
+    def shapes(s): return high(body, 1.0 - smoothstep(0.0, s * 0.2, line))
+    def bands(s): return 1.0 - smoothstep(amount - s * 0.5, madd(s, 0.5, amount), stripe)
     def veil(s): return smoothstep(1.0 - amount - s, 1.0 - amount + s, value)
 
-    picked = dict(paint=1.0, shade=1.0)
-    for number, choice in enumerate((
-            dict(paint=outside(soft), shade=outside(wide)),
-            dict(paint=shape(soft), shade=shape(wide)),
-            dict(paint=band(soft), shade=band(wide)),
-            dict(paint=veil(soft), shade=veil(wide)),
-            dict(paint=smoothstep(edge, madd(soft, 0.2, edge), line), shade=smoothstep(edge - 0.05, edge, line)))):
-        picked = when(equal(kind, number), choice, picked)
-    return picked["paint"], picked["shade"]
+    def both(kind): return xyz(kind(soft), kind(wide))
+    paint, shade, _ = split(choose(i["Coverage"], {
+        "Lines": both(lines), "Shapes": both(shapes), "Bands": both(bands), "Veil": both(veil),
+        "Cut-out": xyz(smoothstep(edge, madd(soft, 0.2, edge), line), smoothstep(edge - 0.05, edge, line)),
+        "Full Sheet": (1.0, 1.0, 0.0)}))
+    return {"Paint": paint, "Shade": shade}
 
 
-def pane(i, styles):
-    """One sheet of glass with one fractal on it. styles: the fractals' node groups, by number."""
-    light = unpack(i["Light"])
+def pane(i, fractal_group, cover_group):
+    """One sheet of glass with one fractal on it."""
+    light = unpack(LIGHT, i["Light"])
     through = light["Through"]
     dx, dy, thick = split(i["Ray"])
     size = high(i["Scale"], 1e-6)
@@ -153,13 +161,12 @@ def pane(i, styles):
     zoom = high(i["Zoom"], 1e-6)
     q = q / zoom + i["Centre"]
 
-    mark = dict(v=0.0, line=0.0, body=0.0)
-    for number, tree in styles.items():
-        out = group(tree, Point=q, Iterations=i["Iterations"], Power=i["Power"], Seed=i["Seed"])
-        mark = when(equal(i["Style"], number), dict(v=out["Value"], line=out["Line"], body=out["Body"]), mark)
-    value = mark["v"]
-    mark["line"] = mark["line"] * zoom / stretch    # back to pattern units, so line width survives zoom
-    painted, shaded = cover(i["Coverage"], mark, i["Amount"], i["Softness"], i["Bands"], i["Phase"])
+    mark = group(fractal_group, Point=q, **{k: i[k] for k in ("Style", "Iterations", "Power", "Seed")})
+    value = mark["Value"]
+    line = mark["Line"] * zoom / stretch        # back to pattern units, so line width survives zoom
+    covered = group(cover_group, Value=value, Line=line, Body=mark["Body"],
+                    **{k: i[k] for k in ("Coverage", "Amount", "Softness", "Bands", "Phase")})
+    painted, shaded = covered["Paint"], covered["Shade"]
     alpha = clamp(painted * i["Opacity"])
 
     # Three colours, round and round.
@@ -187,11 +194,11 @@ def pane(i, styles):
     passed = through * ((1.0 - alpha) + colour * (alpha * i["Stain"]))
     shade = clamp(shaded * i["Shadow"] * i["Opacity"] * opaque)
     # Relief needs the slope of everything above it, which triples their cost. Skip it when flat.
-    height = when(more(absolute(i["Etch"]), 0.0), dict(h=madd(
-        average(through) * alpha, i["Etch"] * i["Scale"] * RELIEF, light["Height"])), dict(h=light["Height"]))["h"]
+    height = choose(i["Edges"], {"Flat": light["Height"], "Etched": madd(
+        average(through) * alpha, i["Etch"] * i["Scale"] * RELIEF, light["Height"])})
     return {
         "Light": pack(
-            Through=passed * (1.0 - shade),
+            LIGHT, Through=passed * (1.0 - shade),
             Matt=light["Matt"] + seen * opaque * (1.0 - metal) * keep * colour,
             Shiny=light["Shiny"] + shiny,
             Glow=light["Glow"] + seen * i["Glow"] * colour,
@@ -215,7 +222,7 @@ def add(a, b):
 
 def base(i):
     """What lies under the deepest pane. Also where all the paint above becomes real shaders."""
-    light = unpack(i["Light"])
+    light = unpack(LIGHT, i["Light"])
     thick = i["Density"] * i["Depth"]
     path = split(i["Ray"])[2]
     there_and_back = light["Through"] * tint(i["Glass Tint"], thick * (1.0 + path))
@@ -246,13 +253,13 @@ def base(i):
     paint = lobes(light["Matt"], light["Shiny"], light["Rough"])
     clear = node("ShaderNodeBsdfTransparent")
     plug(clear.inputs[0], light["Through"] * tint(i["Glass Tint"], thick * path))
-    # EEVEE compiles a material several times over if it could be transparent at all,
-    # so solid glass must not so much as contain the possibility.
-    shader = when(more(i["See Through"], 0.0),
-                  dict(s=blend(solid, add(paint, X(clear.outputs[0])), i["See Through"])), dict(s=solid))["s"]
     own = add(paint, blend(None, i["Backing"], average(there_and_back)))
-    return {"Shader": when(more(i["Use Backing"], 0.0), dict(s=blend(shader, own, i["Use Backing"])),
-                           dict(s=shader))["s"]}
+    # EEVEE compiles a material several times over if it could be transparent at all, so
+    # solid glass must not so much as contain the possibility. Hence a menu, not a slider at 0.
+    return {"Shader": choose(i["Behind"], {
+        "Solid": solid,
+        "See-through": blend(solid, add(paint, X(clear.outputs[0])), i["See Through"]),
+        "Own Shader": blend(solid, own, i["Use Backing"])})}
 
 
 def surface(i):

@@ -185,8 +185,8 @@ def group(tree, **inputs):
 
 
 def _kind(value):
-    if isinstance(value, X) and value.socket.type == 'SHADER':
-        return 'SHADER'
+    if isinstance(value, X) and value.socket.type in {'SHADER', 'BUNDLE'}:
+        return value.socket.type
     return 'VECTOR' if _vector(value) else 'FLOAT'
 
 
@@ -210,10 +210,27 @@ def repeat(times, body, **start):
 
 
 def when(condition, then, otherwise):
-    """Pick between dicts of values, paying only for the one picked.
+    """Pick between dicts of values by a number, running only the one picked.
 
-    A loop that runs once or not at all is an 'if'. Blender unrolls loops before it
-    compiles, so a branch not taken is never built. (The Switch nodes would do, but
-    shaders only gained them after 5.0.) The condition must not vary over the surface.
+    A loop that runs once or not at all is an 'if'. (The Switch node would do, but
+    shaders only gained it after 5.0.) The condition must not vary over the surface.
+    Cycles drops the other branch altogether. EEVEE still compiles both, which is
+    slow for anything big: use choose() there.
     """
     return _zone(condition, otherwise, lambda _state: then)
+
+
+def choose(menu, options):
+    """Pick a value by menu. Settled before compiling, so what is not picked costs nothing anywhere.
+
+    A menu may feed only one of these. To steer several nodes by one menu, put this
+    in a group of its own and use that group each time.
+    """
+    made = node("GeometryNodeMenuSwitch", data_type=_kind(next(iter(options.values()))))
+    made.enum_items.clear()
+    for name in options:
+        made.enum_items.new(name)
+    plug(made.inputs[0], menu)
+    for name, value in options.items():
+        plug(made.inputs[name], value)
+    return X(made.outputs[0])

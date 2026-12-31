@@ -157,6 +157,7 @@
    "Density": 0.2
   },
   "base": {
+   "Behind": "See-through",
    "See Through": 1.0
   },
   "surface": {
@@ -556,6 +557,7 @@
    "Step Rotation": 0.524
   },
   "base": {
+   "Behind": "See-through",
    "See Through": 0.75,
    "Color": [
     0.03,

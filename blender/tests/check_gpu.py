@@ -100,7 +100,7 @@ for name, recipe in core.presets().items():
     pictures = []
     for engine in ('BLENDER_EEVEE', 'CYCLES'):
         scene = stage(engine)
-        if recipe["base"].get("See Through"):
+        if recipe["base"].get("Behind") == "See-through":
             plate(glowing(1.6 if name == "Cathedral" else 0.12), 0.25)
         plate(core.create(name, recipe).material)
         path = Path(folder) / f"{name.replace(' ', '')}_{engine[-6:].strip('_').lower()}.png"

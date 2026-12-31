@@ -96,7 +96,7 @@ def build(path):
         materials[name] = stack.material
         x, z = (i % 4 - 1.5) * SPACING, (0.5 - i // 4) * SPACING
         panel(gallery, name, x, z).data.materials.append(stack.material)
-        if recipe["base"].get("See Through"):
+        if recipe["base"].get("Behind") == "See-through":
             # Cycles hides lamps from the camera, even through glass, so light these with a glowing board.
             board = panel(gallery, name + " light box", x, z)
             board.location.y, board.scale = 0.25, (0.93, 0.93, 1)
