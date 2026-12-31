@@ -184,12 +184,18 @@ def group(tree, **inputs):
     return {s.name: X(s) for s in made.outputs}
 
 
+def _kind(value):
+    if isinstance(value, X) and value.socket.type == 'SHADER':
+        return 'SHADER'
+    return 'VECTOR' if _vector(value) else 'FLOAT'
+
+
 def _zone(times, start, body):
     first, last = node("GeometryNodeRepeatInput"), node("GeometryNodeRepeatOutput")
     first.pair_with_output(last)
     last.repeat_items.clear()
     for name, value in start.items():
-        last.repeat_items.new('VECTOR' if _vector(value) else 'FLOAT', name)
+        last.repeat_items.new(_kind(value), name)
     plug(first.inputs["Iterations"], times)
     for name, value in start.items():
         plug(first.inputs[name], value)

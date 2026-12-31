@@ -1,6 +1,9 @@
 """Run inside Blender:
 
     blender -b --factory-startup --python-exit-code 1 --python blender/tests/test_fractal_panes.py
+
+Add "-- Wiring", "-- Pictures" or "-- Eevee" to run one group. Eevee needs a graphics
+card, or a software one (xvfb-run -a blender ...), so it only runs when asked for.
 """
 import random
 import sys
@@ -13,7 +16,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import fractal_panes  # noqa: E402
-from fractal_panes import core, preview  # noqa: E402
+from fractal_panes import core  # noqa: E402
 
 fractal_panes.register()
 TMP = tempfile.TemporaryDirectory()
@@ -22,14 +25,14 @@ TMP = tempfile.TemporaryDirectory()
 def scene(camera=(0, 0, 4), size=48, samples=16, engine=None):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     s = bpy.context.scene
-    core.enable_osl(s)
-    if engine:
-        s.render.engine = engine
+    s.render.engine = engine or 'CYCLES'
+    s.eevee.taa_render_samples = samples
     s.cycles.device, s.cycles.samples, s.cycles.use_denoising = 'CPU', samples, False
     s.render.resolution_x = s.render.resolution_y = size
     s.render.image_settings.file_format = 'OPEN_EXR'
     s.world = bpy.data.worlds.new("w")
-    s.world.use_nodes = True
+    if s.world.node_tree is None:
+        s.world.use_nodes = True
     back = next(n for n in s.world.node_tree.nodes if n.type == 'BACKGROUND')
     back.inputs[0].default_value = (0.7, 0.7, 0.7, 1)
     from mathutils import Vector
@@ -141,6 +144,18 @@ class Wiring(unittest.TestCase):
         for _ in range(3):
             core.create("t", {"panes": [{}, {}], "lock": True})
         self.assertEqual(len([g for g in bpy.data.node_groups if g.get(core.ROLE)]), len(core.GROUPS))
+
+    def test_ordinary_nodes_only(self):
+        for name, recipe in core.presets().items():
+            core.create(name, recipe)
+        kinds = {n.bl_idname for g in bpy.data.node_groups for n in g.nodes}
+        self.assertNotIn("ShaderNodeScript", kinds)
+        self.assertFalse(bpy.data.texts)
+
+    def test_glass_from_version_1_is_left_alone(self):
+        stack = core.create("t")
+        stack.slab.node_tree["fp_version"] = 1
+        self.assertIsNone(core.Stack.find(stack.material))
 
     def test_operators(self):
         bpy.ops.mesh.primitive_plane_add()
@@ -267,19 +282,52 @@ class Pictures(unittest.TestCase):
         finally:
             fractal_panes.register()
 
-    def test_preview_bake_leaves_no_litter(self):
-        scene(samples=4)
-        stack = core.create("t", core.presets()["Hull Circuitry"])
-        obj = tile(stack)
-        kinds = ("materials", "meshes", "objects", "cameras", "scenes")
-        count = lambda: [len(getattr(bpy.data, k)) for k in kinds]
-        before, shot = count(), shoot()
-        preview.bake(stack, obj, size=64, samples=1)
-        self.assertEqual(count(), before)
-        np.testing.assert_allclose(shoot(), shot, atol=0.02, err_msg="Cycles must still use the real shader")
-        preview.clear(stack)
-        self.assertFalse([n for n in stack.tree.nodes if n.get(preview.TAG)])
-        self.assertFalse([i for i in bpy.data.images if " pane " in i.name])
+    def test_relief_catches_the_light(self):
+        def shot(etch):
+            scene(samples=16)
+            tile(core.create("t", {**PLAIN, "panes": [{"Style": "Hull Plating", "Coverage": "Cut-out", "Amount": 0.1,
+                                                       "Softness": 0.2, "Finish": "Metal Leaf", "Etch": etch}]}))
+            lamp = bpy.data.lights.new("l", 'SUN')
+            obj = bpy.data.objects.new("l", lamp)
+            obj.rotation_euler, lamp.energy = (0.9, 0, 0), 3
+            bpy.context.scene.collection.objects.link(obj)
+            return shoot()
+        self.assertGreater(np.abs(shot(1.0) - shot(0.0)).mean(), 0.01)
+
+    def test_shadow_darkens_only_near_paint(self):
+        def below(shadow):
+            scene(samples=8)
+            tile(core.create("t", {**PLAIN, "panes": [
+                {**DOT, "Glow": 0, "Color A": (0, 0, 0), "Color B": (0, 0, 0), "Color C": (0, 0, 0), "Scale": 0.3,
+                 "Centre": (0, 0, 0), "Shadow": shadow},
+                {"Coverage": "Full Sheet", "Finish": "Light", "Glow": 1, "Depth": 0.05,
+                 "Color A": (1, 1, 1), "Color B": (1, 1, 1), "Color C": (1, 1, 1)}]}))
+            return shoot()[..., 0]
+        change = below(0) - below(1)
+        self.assertGreater(change.max(), 0.3)
+        self.assertLess(change[:4, :4].max(), 0.02)
+
+
+class Eevee(unittest.TestCase):
+    def test_presets_match_cycles(self):
+        for name in ("Gilded Lace", "Hull Circuitry", "Poincare Engine"):
+            with self.subTest(name):
+                shots = []
+                for engine in ('CYCLES', 'BLENDER_EEVEE'):
+                    scene(camera=(0.5, -1, 4), samples=64, engine=engine)
+                    tile(core.create(name, core.presets()[name]))
+                    shots.append(shoot())
+                self.assertGreater(np.corrcoef(shots[0].ravel(), shots[1].ravel())[0, 1], 0.9)
+                self.assertAlmostEqual(shots[1].mean() / shots[0].mean(), 1, delta=0.15)
+
+    def test_stained_glass_keeps_its_colour(self):
+        scene(samples=16, engine='BLENDER_EEVEE')
+        tile(core.create("t", {**PLAIN, "base": {"See Through": 1}, "panes": [
+            {"Coverage": "Full Sheet", "Finish": "Stained Glass", "Color A": (1, 0, 0), "Color B": (1, 0, 0),
+             "Color C": (1, 0, 0)}]}))
+        red, green, _ = shoot().mean(axis=(0, 1))
+        self.assertAlmostEqual(red, 0.7, delta=0.05)
+        self.assertLess(green, 0.03)
 
 
 args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []

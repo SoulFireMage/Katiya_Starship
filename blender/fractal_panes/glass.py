@@ -246,10 +246,13 @@ def base(i):
     paint = lobes(light["Matt"], light["Shiny"], light["Rough"])
     clear = node("ShaderNodeBsdfTransparent")
     plug(clear.inputs[0], light["Through"] * tint(i["Glass Tint"], thick * path))
-    # Mix Shaders set to 0 or 1 drop the unused side, so solid glass never pays for transparency.
-    shader = blend(solid, add(paint, X(clear.outputs[0])), i["See Through"])
+    # EEVEE compiles a material several times over if it could be transparent at all,
+    # so solid glass must not so much as contain the possibility.
+    shader = when(more(i["See Through"], 0.0),
+                  dict(s=blend(solid, add(paint, X(clear.outputs[0])), i["See Through"])), dict(s=solid))["s"]
     own = add(paint, blend(None, i["Backing"], average(there_and_back)))
-    return {"Shader": blend(shader, own, i["Use Backing"])}
+    return {"Shader": when(more(i["Use Backing"], 0.0), dict(s=blend(shader, own, i["Use Backing"])),
+                           dict(s=shader))["s"]}
 
 
 def surface(i):
