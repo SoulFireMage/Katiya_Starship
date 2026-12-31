@@ -1,9 +1,12 @@
 /* Fractal Panes - Pane
- * One sheet of glass with one fractal on it. It takes whatever is Behind it
- * and returns the result of looking through this pane at that, so panes
- * chain: Pane(Pane(Pane(Base))).
+ * One sheet of glass with one fractal on it. Panes run front to back. Each is
+ * told how much light still gets Through the panes above, adds what its own
+ * paint shows, and passes on what is left. Once nothing gets through, the panes
+ * below skip their fractals entirely.
  * SPDX-License-Identifier: GPL-3.0-or-later */
 #include "stdcycles.h"
+
+#define FAINT 1e-4
 
 #define MANDELBROT 0
 #define JULIA 1
@@ -36,6 +39,10 @@ struct Recipe {
     float flow;
 };
 
+float brightest(color c)
+{
+    return max(c[0], max(c[1], c[2]));
+}
 vector rot2(vector p, float a)
 {
     float c = cos(a), s = sin(a);
@@ -347,7 +354,8 @@ color thin_film(float nm, float cosi)
 }
 
 shader fp_pane(
-    closure color Behind = 0,
+    color Through = 1,
+    closure color Above = 0,
     point Coord = point(u, v, 0),
     vector Ray = vector(0, 0, 1),
     vector AxisU = vector(1, 0, 0),
@@ -385,11 +393,18 @@ shader fp_pane(
     float Shadow = 0.3,
     color GlassTint = color(0.75, 0.92, 0.95),
     float Density = 0.5,
+    output color ThroughOut = 1,
     output closure color Shader = 0,
     output color Color = 0,
     output float Alpha = 0,
     output float Value = 0)
 {
+    Shader = Above;
+    ThroughOut = Through;
+    if (brightest(Through) < 0.002) {
+        ThroughOut = 0;
+        return;
+    }
     Recipe R;
     R.style = Style;
     R.iterations = clamp(Iterations, 1, 500);
@@ -437,24 +452,31 @@ shader fp_pane(
     /* Paint seen through the glass above it, there and back. */
     color fade = pow(max(GlassTint, color(1e-3)), max(Density * Depth, 0.0) * (1.0 + Ray[2]));
 
-    closure color paint = 0;
+    /* Every weight is gathered before any closure is made, and lobes that share
+     * a shape are merged. On the GPU, Cycles has 1024 bytes per shading point for
+     * closures and silently drops what does not fit; one glossy lobe takes 64. */
     float stain = clamp(Stain, 0.0, 1.0);
     if (a > 0.0) {
+        color seen = Through * fade * a;
         float cosi = clamp(dot(Nn, I), 0.0, 1.0);
         float alpha_r = max(Roughness * Roughness, 1e-4);
-        vector T = normalize(cross(Nn, fabs(Nn[0]) < 0.9 ? vector(1, 0, 0) : vector(0, 1, 0)));
         float metal = clamp(Metallic, 0.0, 1.0), pearl = clamp(Pearl, 0.0, 1.0);
         color film = thin_film(Film * (0.75 + 0.5 * m.v), cosi);
         /* Pearl takes its share of the light first; the body gets the rest. */
         color keep = color(1.0) - pearl * 0.75 * film;
         color edge = col + (color(1.0) - col) * pow(1.0 - cosi, 5.0);
+        color matt = seen * (1.0 - stain) * (1.0 - metal) * keep * col;
+        color shiny = seen * (1.0 - stain) * (metal * keep * edge + 0.75 * pearl * film);
+        color light = seen * max(Glow, 0.0) * col;
 
-        if (metal < 1.0)
-            paint += col * keep * (1.0 - metal) * diffuse(Nn);
-        if (metal > 0.0)
-            paint += edge * keep * metal * microfacet("ggx", Nn, T, alpha_r, alpha_r, 0.0, 0);
-        if (pearl > 0.0)
-            paint += film * pearl * 0.75 * microfacet("ggx", Nn, T, alpha_r, alpha_r, 0.0, 0);
+        if (brightest(matt) > FAINT)
+            Shader += matt * diffuse(Nn);
+        if (brightest(shiny) > FAINT) {
+            vector T = normalize(cross(Nn, fabs(Nn[0]) < 0.9 ? vector(1, 0, 0) : vector(0, 1, 0)));
+            Shader += shiny * microfacet("ggx", Nn, T, alpha_r, alpha_r, 0.0, 0);
+        }
+        if (brightest(light) > FAINT)
+            Shader += light * emission();
     }
 
     /* Shadow dropped on everything below: this pane again, slipped sideways. */
@@ -466,10 +488,7 @@ shader fp_pane(
     }
 
     /* A stained mark filters what lies behind it; a painted one hides it. */
-    color pass = (color(1.0 - a) + a * stain * col) * (1.0 - clamp(shade, 0.0, 1.0));
-    Shader = Behind * pass + paint * (a * (1.0 - stain)) * fade;
-    if (Glow > 0.0)
-        Shader += col * fade * (a * Glow) * emission();
+    ThroughOut = Through * (color(1.0 - a) + a * stain * col) * (1.0 - clamp(shade, 0.0, 1.0));
 
     Color = col;
     Alpha = a;

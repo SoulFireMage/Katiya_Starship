@@ -110,11 +110,11 @@ class Wiring(unittest.TestCase):
     def test_own_shader_stays_plugged_in(self):
         stack = core.create("t", {"panes": [{}, {}]})
         gold = stack.tree.nodes.new("ShaderNodeBsdfPrincipled")
-        stack.tree.links.new(gold.outputs[0], stack.panes[-1].inputs["Behind"])
+        stack.tree.links.new(gold.outputs[0], stack.base.inputs["Backing"])
         stack.add_pane()
         stack.move_pane(stack.panes[0], 1)
         stack.remove_pane(stack.panes[-1])
-        self.assertEqual(stack.panes[-1].inputs["Behind"].links[0].from_node, gold)
+        self.assertEqual(stack.base.inputs["Backing"].links[0].from_node, gold)
 
     def test_recipes_survive_a_round_trip(self):
         recipes = {**core.presets(), **{f"random {i}": core.random_recipe(random.Random(i)) for i in range(12)}}
@@ -229,6 +229,22 @@ class Pictures(unittest.TestCase):
                 tile(core.create("t", {"base": {"Color": (1, 1, 1)}, "surface": {"Pearl": 0.5}, "panes": [
                     {"Coverage": "Full Sheet", "Finish": finish, "Etch": 0, **white}]}))
                 self.assertLess(shoot().mean(), 0.71)
+
+    def test_own_shader_shows_and_hidden_pane_steps_aside(self):
+        scene(samples=4)
+        stack = core.create("t", {**PLAIN, "panes": [
+            {"Coverage": "Full Sheet", "Finish": "Light", "Glow": 1, "Shadow": 0, "Color A": (1, 0, 0),
+             "Color B": (1, 0, 0), "Color C": (1, 0, 0)}, {"Opacity": 0, "Shadow": 0}]})
+        green = stack.tree.nodes.new("ShaderNodeEmission")
+        green.inputs[0].default_value = (0, 1, 0, 1)
+        stack.tree.links.new(green.outputs[0], stack.base.inputs["Backing"])
+        stack.base.inputs["Use Backing"].default_value = 1
+        tile(stack)
+        red, leak, _ = shoot().mean(axis=(0, 1))
+        self.assertGreater(red, 0.99)
+        self.assertLess(leak, 0.001)
+        stack.panes[0].mute = True
+        np.testing.assert_allclose(shoot().mean(axis=(0, 1)), (0, 1, 0), atol=0.01)
 
     def test_shared_pattern_drives_every_pane(self):
         scene(samples=4)

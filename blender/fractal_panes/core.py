@@ -4,18 +4,19 @@
 A material is a chain of node groups:
 
     Slab ----(where, which way)----> every pane
-    Base -> Pane n -> ... -> Pane 2 -> Pane 1 -> Surface -> Material Output
+    Pane 1 -> Pane 2 -> ... -> Pane n -> Base -> Surface -> Material Output
 
-Each pane takes the shader behind it and returns the shader seen through it.
-Light travels up that chain. In a locked stack, settings travel down a second one:
+Panes run front to back. Each is told how much light still gets through the panes
+above it, adds what its own paint shows, and passes on what is left.
+
+In a locked stack, settings run down a chain of their own:
 
     Shared Pattern -> Pane 1
           |-> Relay -> Pane 2
                 |-> Relay -> Pane 3 ...
 
 Each relay passes the pattern on, moved by one step (deeper, smaller, bluer...).
-The two chains must be separate nodes: Blender rejects loops node by node, even
-when no single value loops. Animate the Shared Pattern and every pane follows.
+Animate the Shared Pattern and every pane follows.
 
 Everything lives in ordinary node sockets and links, so a saved .blend renders,
 animates and stays editable on machines without this add-on.
@@ -46,16 +47,21 @@ SLAB_IN = [
     ("", "IOR", "IOR", F, 1.45, 1.0, 3.0, None, "Bends the view ray inside the slab. Higher looks shallower; 1 is air"),
     ("", "Glass Tint", None, C, (0.75, 0.92, 0.95, 1), None, None, None, "Colour the glass gathers with depth"),
     ("", "Density", None, F, 0.5, 0.0, 20.0, None, "How quickly the glass takes on its tint"),
+    ("", "Through", None, C, (1, 1, 1, 1), None, None, None, "From the pane above"),
     ("Lock Steps", "Step Depth", None, F, 0.12, 0.0, 5.0, None, "In a locked stack, how much deeper each pane is than the last"),
     ("Lock Steps", "Step Scale", None, F, 0.72, 0.05, 4.0, None, "In a locked stack, size of each pane relative to the last"),
     ("Lock Steps", "Step Rotation", None, F, 0.0, -1000, 1000, ANGLE, "In a locked stack, turn added per pane"),
     ("Lock Steps", "Step Hue", None, F, 0.12, -1.0, 1.0, None, "In a locked stack, hue shift added per pane"),
     ("Lock Steps", "Step Phase", None, F, 0.0, -10, 10, None, "In a locked stack, colour slide added per pane"),
 ]
-SLAB_OUT = [("Coord", V), ("Ray", V), ("AxisU", V), ("AxisV", V)]
+SLAB_OUT = [(name, V, name) for name in ("Coord", "Ray", "AxisU", "AxisV")]
 
-PANE_IN = [
-    ("", "Behind", "Behind", S, None, None, None, None, "The next pane down, or any shader at all"),
+ABOVE = "From the pane above"
+CHAIN_IN = [
+    ("", "Through", "Through", C, (1, 1, 1, 1), None, None, None, ABOVE),
+    ("", "Above", "Above", S, None, None, None, None, ABOVE),
+]
+PANE_IN = CHAIN_IN + [
     ("", "Coord", "Coord", V, (0, 0, 0), None, None, None, FROM_SLAB),
     ("", "Ray", "Ray", V, (0, 0, 1), None, None, None, FROM_SLAB),
     ("", "AxisU", "AxisU", V, (1, 0, 0), None, None, None, FROM_SLAB),
@@ -99,9 +105,10 @@ PANE_IN = [
     ("Finish", "Etch", "Etch", F, 0.0, -2.0, 2.0, None, "Raise (or, below zero, cut) the pattern's edges. Triples this pane's cost"),
     ("Finish", "Shadow", "Shadow", F, 0.3, 0.0, 1.0, FACTOR, "Shadow dropped on the panes below. Above 0 doubles this pane's cost"),
 ]
-PANE_OUT = [("Shader", S), ("Color", C), ("Alpha", F), ("Value", F)]
+PANE_OUT = [("Through", C, "ThroughOut"), ("Shader", S, "Shader"), ("Color", C, "Color"),
+            ("Alpha", F, "Alpha"), ("Value", F, "Value")]
 
-BASE_IN = [
+BASE_IN = CHAIN_IN + [
     ("", "Ray", "Ray", V, (0, 0, 1), None, None, None, FROM_SLAB),
     ("", "Glass Tint", "GlassTint", C, (0.75, 0.92, 0.95, 1), None, None, None, FROM_SLAB),
     ("", "Density", "Density", F, 0.5, 0.0, 20.0, None, FROM_SLAB),
@@ -109,10 +116,12 @@ BASE_IN = [
     ("", "See Through", "SeeThrough", F, 0.0, 0.0, 1.0, FACTOR, "0 is a solid backing. 1 is open glass with the scene behind it"),
     ("", "Metallic", "Metallic", F, 0.0, 0.0, 1.0, FACTOR, ""),
     ("", "Roughness", "Roughness", F, 0.3, 0.0, 1.0, FACTOR, ""),
+    ("", "Backing", "Backing", S, None, None, None, None, "Any shader of yours, to lie under the glass"),
+    ("", "Use Backing", "UseBacking", F, 0.0, 0.0, 1.0, FACTOR, "0 uses the settings here. 1 uses the shader plugged into Backing"),
     ("", "Depth", "Depth", F, 0.0, 0.0, 20.0, None, "How deep the backing lies. Reset to just under the deepest pane whenever panes are added, moved or locked"),
 ]
 SURFACE_IN = [
-    ("", "Stack", "Stack", S, None, None, None, None, "The top pane"),
+    ("", "Stack", "Stack", S, None, None, None, None, "From the Base node"),
     ("", "Gloss", "Gloss", F, 1.0, 0.0, 1.0, FACTOR, "Reflection off the top of the glass"),
     ("", "Roughness", "Roughness", F, 0.03, 0.0, 1.0, FACTOR, ""),
     ("", "IOR", "IOR", F, 1.45, 1.0, 3.0, None, ""),
@@ -178,10 +187,10 @@ RELAY_IN += [("", step, None, F, 1.0 if step == "Step Scale" else 0.0, None, Non
 
 # role -> (group name, shader file or None, inputs, outputs, inputs also passed straight out)
 GROUPS = {
-    "SLAB": ("FP Slab", "fp_space", SLAB_IN, SLAB_OUT, ("Glass Tint", "Density", *STEP_OF.values())),
+    "SLAB": ("FP Slab", "fp_space", SLAB_IN, SLAB_OUT, ("Through", "Glass Tint", "Density", *STEP_OF.values())),
     "PANE": ("FP Pane", "fp_pane", PANE_IN, PANE_OUT, ()),
-    "BASE": ("FP Base", "fp_base", BASE_IN, [("Shader", S)], ()),
-    "SURFACE": ("FP Surface", "fp_surface", SURFACE_IN, [("Shader", S)], ()),
+    "BASE": ("FP Base", "fp_base", BASE_IN, [("Shader", S, "Shader")], ()),
+    "SURFACE": ("FP Surface", "fp_surface", SURFACE_IN, [("Shader", S, "Shader")], ()),
     "RELAY": ("FP Relay", None, RELAY_IN, [], (*LOCK_COPY, *LOCK_STEP)),
 }
 
@@ -223,10 +232,10 @@ def ensure_group(role):
                 item.min_value, item.max_value = low, high
             if default is not None:
                 item.default_value = default
-            if tip == FROM_SLAB or kind == S:
+            if tip in {FROM_SLAB, ABOVE} or kind == S:
                 item.hide_value = True
         kinds = {row[1]: row[3] for row in inputs}
-        for sock, kind in (*outputs, *((name, kinds[name]) for name in relayed)):
+        for sock, kind in (*(row[:2] for row in outputs), *((name, kinds[name]) for name in relayed)):
             tree.interface.new_socket(sock, in_out='OUTPUT', socket_type=kind)
 
         gin, gout = tree.nodes.new("NodeGroupInput"), tree.nodes.new("NodeGroupOutput")
@@ -241,8 +250,8 @@ def ensure_group(role):
             for _, sock, param, *_ in inputs:
                 if param:
                     links.new(gin.outputs[sock], script.inputs[param])
-            for sock, _ in outputs:
-                links.new(script.outputs[sock], gout.inputs[sock])
+            for sock, _, param in outputs:
+                links.new(script.outputs[param], gout.inputs[sock])
         for row, sock in enumerate(relayed):
             origin = gin.outputs[sock]
             if role == "RELAY" and sock in LOCK_STEP:
@@ -300,13 +309,13 @@ class Stack:
     @property
     def panes(self):
         """Pane nodes from the top down, read off the links themselves."""
-        out, node, sock = [], self.surface, "Stack"
-        while node and node.inputs[sock].links:
-            node, sock = node.inputs[sock].links[0].from_node, "Behind"
+        out, node = [], self.base
+        while node and node.inputs["Above"].links:
+            node = node.inputs["Above"].links[0].from_node
             if node.get(ROLE) != "PANE" or node in out:
                 break
             out.append(node)
-        return out
+        return out[::-1]
 
     # -- wiring
 
@@ -321,23 +330,24 @@ class Stack:
     def rewire(self, panes):
         """Chain the panes in the given order, top first, and tidy up."""
         links, slab, base = self.tree.links, self.slab, self.base
-        below = base
-        # Whatever the user plugged behind the last pane stays there.
-        current = self.panes
-        tail = current[-1].inputs["Behind"].links if current else self.surface.inputs["Stack"].links
-        source = tail[0].from_socket if tail and tail[0].from_node.get(ROLE) != "PANE" else base.outputs["Shader"]
-        for node in reversed(panes):
-            links.new(source, node.inputs["Behind"])
-            source = node.outputs["Shader"]
-        links.new(source, self.surface.inputs["Stack"])
-        for node in [*panes, below]:
+        chain = [*panes, base]
+        for link in [k for k in links if k.to_socket.name in ("Above", "Through") and k.to_node.get(ROLE)]:
+            links.remove(link)
+        # The first pane's light comes from the slab, not a bare default: a muted node
+        # passes on whichever colour input is linked, and that must be this one.
+        links.new(slab.outputs["Through"], chain[0].inputs["Through"])
+        for above, node in zip(chain, chain[1:]):
+            links.new(above.outputs["Through"], node.inputs["Through"])
+            links.new(above.outputs["Shader"], node.inputs["Above"])
+        links.new(base.outputs["Shader"], self.surface.inputs["Stack"])
+        for node in chain:
             for sock in ("Coord", "Ray", "AxisU", "AxisV", "Glass Tint", "Density"):
                 if sock in node.inputs and not node.inputs[sock].is_linked:
                     links.new(slab.outputs[sock], node.inputs[sock])
         count = len(panes)
         for i, node in enumerate(panes):
-            node.location = ((count - i) * 240, 0)
-        base.location, slab.location = (0, -60), (-280, -300)
+            node.location = (i * 240, 0)
+        base.location, slab.location = (count * 240, 0), (-280, -300)
         self.surface.location = ((count + 1) * 240, 0)
         for node in self.tree.nodes:
             if node.bl_idname == "ShaderNodeOutputMaterial" and node.target != 'EEVEE':
@@ -362,17 +372,9 @@ class Stack:
         locked = self.locked
         self.set_locked(False)      # bakes followers, so a new leader has real values
         panes.remove(node)
-        self._relink_without(node)
         self.tree.nodes.remove(node)
         self.rewire(panes)
         self.set_locked(locked)
-
-    def _relink_without(self, node):
-        behind = node.inputs["Behind"].links
-        if behind:
-            source = behind[0].from_socket
-            for link in list(node.outputs["Shader"].links):
-                self.tree.links.new(source, link.to_socket)
 
     def move_pane(self, node, step):
         """Swap a pane with its neighbour. The two trade depths, so order and depth agree."""
@@ -386,10 +388,6 @@ class Stack:
         a, b = panes[i].inputs["Depth"], panes[j].inputs["Depth"]
         a.default_value, b.default_value = b.default_value, a.default_value
         panes[i], panes[j] = panes[j], panes[i]
-        # Give the chain a clean tail before rewiring, or the old last pane is still "last".
-        tail = self.panes[-1].inputs["Behind"].links
-        source = tail[0].from_socket if tail else self.base.outputs["Shader"]
-        self.tree.links.new(source, self.surface.inputs["Stack"])
         self.rewire(panes)
         self.set_locked(locked)
 

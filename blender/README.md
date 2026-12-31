@@ -9,6 +9,8 @@ colours and finish, on **one** ordinary surface. Works on flat panels and curved
 ![Eight presets](images/gallery.jpg)
 ![On curved hulls](images/hulls.jpg)
 
+The depth reads best in motion: [parallax.mp4](images/parallax.mp4).
+
 ## Start here
 
 **Just look:** open `fractal_panes_showcase.blend` and switch the viewport to Rendered. It
@@ -25,8 +27,8 @@ viewport, open the **Fractal Panes** tab, and pick a preset.
   each pane keeps its look but becomes independent.
 
 Every slider is an ordinary node socket, so you can keyframe it or plug a texture into it.
-The last pane's **Behind** socket takes any shader, so an existing hull material can sit
-under the glass.
+To put the glass over an existing hull material, plug that shader into the Base node's
+**Backing** socket and turn up **Use Backing**.
 
 ## What is in it
 
@@ -63,9 +65,14 @@ caustics and no real refraction bounces, which is why it stays quick.
 - **Box mapping** has seams where a curved object turns from one side to the next. Use UV
   mapping if they show.
 - **Zoom** runs out near 10,000x, where single-precision numbers do.
-- **Cost** grows with the number of panes times Iterations. *Shadow* above 0 doubles a pane;
+- **Cost** grows with the number of panes times Iterations, though a pane that is fully
+  hidden is skipped. *Shadow* above 0 doubles a pane;
   *Etch* triples it. Two to four panes is the sweet spot, and past five the eye stops
   separating them.
+- **Many pearly panes on a GPU:** Cycles gives OSL on the GPU 1024 bytes per shading point for
+  reflections, and silently drops what does not fit, which darkens the picture. Panes are
+  built to stay inside that, but see the note on stress results below if you stack more than
+  five half-transparent enamel-and-pearl panes over one spot.
 - Pearl colour is thin-film interference worked out at three wavelengths, not a full spectrum.
 
 ## For tinkering
@@ -83,10 +90,13 @@ caustics and no real refraction bounces, which is why it stays quick.
 | `fractal_panes/core.py` | builds and edits stacks |
 | `fractal_panes/preview.py` | the EEVEE stand-in |
 | `build_showcase.py` | regenerates the showcase file |
-| `tests/` | `test_fractal_panes.py`, and `check_gpu.py` for NVIDIA cards |
+| `tests/` | `test_fractal_panes.py`; for NVIDIA cards, `check_gpu.py` and `diagnose_gpu.py` |
 
 Run the tests with:
 
     blender -b --factory-startup --python-exit-code 1 --python blender/tests/test_fractal_panes.py
+
+Blender from PyPI (`pip install bpy`) can render saved files, but cannot compile OSL, so make
+stacks in ordinary Blender.
 
 Licence: GPL-3.0-or-later, as Blender add-ons must be.

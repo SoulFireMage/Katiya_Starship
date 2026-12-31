@@ -107,7 +107,11 @@ def build(path):
     grid('finishes',f,5)
     sty=[(n,(lambda n=n: core.create(n,{'surface':{'Gloss':0},'panes':[{'Style':n,'Coverage':'Full Sheet','Finish':'Light','Glow':1}]}).material)) for _,n,*_ in core.STYLES]
     grid('styles',sty,4,48)
-    for n in ('Poincare Engine','Gilded Lace'): grid(n,[(n,lambda: core.create(n,core.presets()[n]).material)],1,96)
+    sheer = lambda count, **v: (lambda: core.create('stress', {'base': {'Metallic': 0.5}, 'panes': [
+        {'Coverage': 'Full Sheet', 'Opacity': 0.3, 'Depth': 0.1 * i, 'Shadow': 0, **v} for i in range(count)]}).material)
+    grid('stress', [('8 metal', sheer(8, Metallic=1)), ('8 enamel', sheer(8)), ('4 enamel+pearl', sheer(4, Pearl=1)),
+                    ('8 enamel+pearl', sheer(8, Pearl=1))], 4)
+    for n in core.presets(): grid(n,[(n,lambda: core.create(n,core.presets()[n]).material)],1,96)
     for s in [s for s in bpy.data.scenes if 'tiles' not in s]:
         bpy.data.scenes.remove(s)
     bpy.ops.wm.save_as_mainfile(filepath=str(Path(path).resolve()), compress=True)

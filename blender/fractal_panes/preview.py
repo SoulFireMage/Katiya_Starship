@@ -61,6 +61,8 @@ def _snapshot(stack, index, half, size, samples):
                 tree.links.remove(link)
             slab[name].default_value = value
         pane = flat.panes[index]
+        for link in list(pane.inputs["Through"].links):
+            tree.links.remove(link)     # bake it whole, even where panes above would hide it
         out = next(n for n in tree.nodes if n.bl_idname == "ShaderNodeOutputMaterial")
         clear_, glow, mix = (tree.nodes.new(k) for k in ("ShaderNodeBsdfTransparent", "ShaderNodeEmission",
                                                          "ShaderNodeMixShader"))

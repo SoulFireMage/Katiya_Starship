@@ -427,7 +427,7 @@ class FP_PT_glass(StackPanel, bpy.types.Panel):
         layout.label(text="Top surface")
         draw_sockets(layout, stack.surface, ("Gloss", "Roughness", "Pearl", "Film"))
         layout.label(text="Backing")
-        draw_sockets(layout, stack.base, ("Color", "See Through", "Metallic", "Roughness", "Depth"))
+        draw_sockets(layout, stack.base, ("Color", "See Through", "Metallic", "Roughness", "Depth", "Use Backing"))
 
 
 class FP_PT_preview(StackPanel, bpy.types.Panel):
