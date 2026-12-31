@@ -1,6 +1,6 @@
 schema_version = "1.0.0"
 id = "fractal_panes"
-version = "2.0.0"
+version = "2.1.0"
 name = "Fractal Panes"
 tagline = "Layered fractal glass, metal and pearl with real parallax depth"
 maintainer = "SoulFireMage"

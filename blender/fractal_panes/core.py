@@ -31,7 +31,8 @@ from mathutils import Color
 from . import fractals, glass, maths
 
 HERE = Path(__file__).parent
-VERSION = 2            # bump when a node group's sockets or insides change
+VERSION = 2            # bump when a node group's sockets change; older materials then stop being editable
+EDITION = 1            # bump when only the slab's insides change; older files are brought up to date
 MAX_PANES = 8
 ROLE = "fp_role"       # custom property tagging our nodes
 
@@ -217,11 +218,27 @@ GROUPS |= {name: ("FP " + name, glass.fractal(fractals.DRAW[name]), FRACTAL_IN, 
 
 # ------------------------------------------------------------------ groups
 
+def _fill(tree, role):
+    """Draw a group's insides, between the sockets it already has."""
+    _, build, inputs, _, passed = GROUPS[role]
+    tree.nodes.clear()
+    with maths.drawing(tree):
+        gin = tree.nodes.new("NodeGroupInput")
+        given = {row[1]: maths.X(gin.outputs[row[1]]) for row in inputs}
+        made = build(given) | {name: given[name] for name in passed}
+        gout = tree.nodes.new("NodeGroupOutput")
+        for sock, value in made.items():
+            maths.plug(gout.inputs[sock], value)
+    tree["fp_edition"] = EDITION
+
+
 def ensure_group(role):
     """Return the node group for a role, building it on first use."""
-    name, build, inputs, outputs, passed = GROUPS[role]
+    name, _, inputs, outputs, passed = GROUPS[role]
     for tree in bpy.data.node_groups:
         if tree.get(ROLE) == role and tree.get("fp_version") == VERSION and not tree.library:
+            if role == "SLAB" and tree.get("fp_edition", 0) < EDITION:
+                _fill(tree, role)       # every material in the file shares it, so all of them gain
             return tree
     tree = bpy.data.node_groups.new(name, "ShaderNodeTree")
     try:
@@ -244,13 +261,7 @@ def ensure_group(role):
         kinds = {row[1]: row[2] for row in inputs}
         for sock, kind in (*outputs, *((name, kinds[name]) for name in passed)):
             tree.interface.new_socket(sock, in_out='OUTPUT', socket_type=kind)
-        with maths.drawing(tree):
-            gin = tree.nodes.new("NodeGroupInput")
-            given = {row[1]: maths.X(gin.outputs[row[1]]) for row in inputs}
-            made = build(given) | {name: given[name] for name in passed}
-            gout = tree.nodes.new("NodeGroupOutput")
-            for sock, value in made.items():
-                maths.plug(gout.inputs[sock], value)
+        _fill(tree, role)
         for item, default in menus.items():
             item.default_value = default
     except Exception:

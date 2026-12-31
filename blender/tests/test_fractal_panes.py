@@ -5,6 +5,7 @@
 Add "-- Wiring", "-- Pictures" or "-- Eevee" to run one group. Eevee needs a graphics
 card, or a software one (xvfb-run -a blender ...), so it only runs when asked for.
 """
+import math
 import random
 import sys
 import tempfile
@@ -13,6 +14,7 @@ from pathlib import Path
 
 import bpy
 import numpy as np
+from mathutils import Matrix, Vector
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import fractal_panes  # noqa: E402
@@ -35,7 +37,6 @@ def scene(camera=(0, 0, 4), size=48, samples=16, engine=None):
         s.world.use_nodes = True
     back = next(n for n in s.world.node_tree.nodes if n.type == 'BACKGROUND')
     back.inputs[0].default_value = (0.7, 0.7, 0.7, 1)
-    from mathutils import Vector
     cam = bpy.data.objects.new("c", bpy.data.cameras.new("c"))
     s.collection.objects.link(cam)
     cam.location = camera
@@ -150,6 +151,16 @@ class Wiring(unittest.TestCase):
             core.create("t", {"panes": [{}, {}], "lock": True})
         self.assertEqual(len([g for g in bpy.data.node_groups if g.get(core.ROLE)]), len(core.GROUPS))
 
+    def test_older_slab_is_brought_up_to_date(self):
+        stack = core.create("a", core.presets()["Gilded Lace"])
+        tree, look = stack.slab.node_tree, stack.to_recipe()
+        tree.nodes.clear()
+        del tree["fp_edition"]
+        core.create("b", {"panes": [{}]})
+        self.assertEqual(stack.slab.node_tree, tree)
+        self.assertTrue(any(n.type == 'GROUP_OUTPUT' and n.inputs["Coord"].is_linked for n in tree.nodes))
+        self.assert_same(core.Stack.find(stack.material).to_recipe(), look)
+
     def test_ordinary_nodes_only(self):
         for name, recipe in core.presets().items():
             core.create(name, recipe)
@@ -217,6 +228,64 @@ class Pictures(unittest.TestCase):
         self.assertGreater(abs(deep[1] - flat[1]), 3)
         self.assertAlmostEqual(deep[0], truth[0], delta=0.4)
         self.assertAlmostEqual(deep[1], truth[1], delta=0.4)
+
+    def close_up(self, width=1e-4, size=64):
+        """How far pixels stray from an even grid, in object units, on a wall panel seen from very near."""
+        s = scene(size=size, samples=1)
+        s.cycles.pixel_filter_type, s.cycles.filter_width = 'BOX', 0.01
+        s.view_settings.view_transform = 'Raw'
+        s.render.image_settings.color_depth = '32'
+        stack = core.create("t", {**PLAIN, "panes": [{}]})
+        wall = tile(stack)
+        wall.location, wall.rotation_euler, wall.scale = (-3.5, 0, 1.2), (math.pi / 2, 0, 0), (0.5, 0.5, 0.5)
+        bpy.context.view_layer.update()
+        spot, lens = Vector((0.62, 0.84, 0)), s.camera.data
+        lens.sensor_width = lens.lens = 36
+        lens.clip_start = 1e-6
+        s.camera.matrix_world = Matrix.Translation(wall.matrix_world @ spot + Vector((0, -width, 0))) @ \
+            wall.matrix_world.to_quaternion().to_matrix().to_4x4()
+        nodes, links = stack.tree.nodes, stack.tree.links
+        near, grow, glow = (nodes.new(k) for k in ("ShaderNodeVectorMath", "ShaderNodeVectorMath", "ShaderNodeEmission"))
+        near.operation, near.inputs[1].default_value = 'SUBTRACT', spot
+        grow.operation, grow.inputs[1].default_value, grow.inputs[2].default_value = 'MULTIPLY_ADD', [1 / width] * 3, [2] * 3
+        links.new(stack.slab.outputs["Coord"], near.inputs[0])
+        links.new(near.outputs[0], grow.inputs[0])
+        links.new(grow.outputs[0], glow.inputs[0])
+        out = next(n for n in nodes if n.type == 'OUTPUT_MATERIAL')
+        links.new(glow.outputs[0], out.inputs["Surface"])
+        y, x = np.mgrid[:size, :size]
+        grid = np.c_[x.ravel(), y.ravel(), np.ones(size * size)]
+        strays = []
+        for channel in (0, 1):
+            seen = shoot()[..., channel].ravel()
+            fit = np.linalg.lstsq(grid, seen, rcond=None)[0]
+            self.assertGreater(abs(fit[:2]).max() * size, 0.5)      # it really is looking at the panel
+            strays.append((grid @ fit - seen).std() * width)
+        return max(strays)
+
+    def test_stays_sharp_very_close(self):
+        self.assertLess(self.close_up(), 5e-8)
+
+    def test_blur_and_flat_views_are_left_alone(self):
+        """The close-up correction must not touch views whose rays do not start at the camera's centre."""
+        def shot(sharp, **lens):
+            scene(camera=(0.3, -1, 4), samples=64)
+            tile(core.create("t", core.presets()["Gilded Lace"]))
+            data = bpy.context.scene.camera.data
+            if lens.get("flat"):
+                data.type, data.ortho_scale = 'ORTHO', 3
+            else:
+                data.dof.use_dof, data.dof.focus_distance, data.dof.aperture_fstop = True, 2.0, 0.2
+            if not sharp:
+                tree = core.ensure_group("SLAB")
+                for node in tree.nodes:
+                    if node.type == 'MATH' and node.operation == 'MULTIPLY' and node.inputs[1].default_value < 1e-6:
+                        node.inputs[1].default_value = -1.0         # no rounding allowed: correction off
+                        return shoot()
+                self.fail("correction not found")
+            return shoot()
+        for lens in ({"flat": True}, {"flat": False}):
+            np.testing.assert_allclose(shot(True, **lens), shot(False, **lens), atol=0.02)
 
     def test_refraction_makes_it_look_shallower(self):
         def shift(ior):

@@ -56,6 +56,22 @@ def film(nanometres, facing, index):
     return 0.5 - v('COSINE', xyz(*(path * w for w in WAVES))) * 0.5
 
 
+def sharpen(spot, view, swing):
+    """The same spot, put back exactly on its view ray.
+
+    Cycles rounds off where a ray lands, which shows as jagged steps when the
+    camera is very close. The ray's direction is far more exact, so slide the spot
+    sideways onto the line from the camera. Rays that did not start at the camera's
+    centre (reflections, depth of field, orthographic views) miss by much more than
+    rounding could explain, and are left alone.
+    """
+    eye, origin = (swing('POINT', xyz(0.0, 0.0, 0.0), start, 'OBJECT') for start in ('CAMERA', 'WORLD'))
+    along = swing('VECTOR', view, 'WORLD', 'OBJECT')
+    exact = eye + along * (dot(spot - eye, along) / high(dot(along, along), 1e-20))
+    rounding = (length(spot) + length(eye) + length(origin)) * 2.5e-7
+    return mix(spot, exact, more(rounding, length(exact - spot)))
+
+
 def slab(i):
     """Where we are on the surface (Coord), and which way the view ray runs beneath it (Ray).
 
@@ -75,8 +91,10 @@ def slab(i):
         axis = swing('VECTOR', axis, 'OBJECT', 'WORLD')
         return normalize(axis - outward * dot(outward, axis))
 
+    spot = sharpen(X(coords["Object"]), view, swing)
+
     def lay(u, w):
-        at = X(coords["Object"])
+        at = spot
         return pack(FRAME, Place=xyz(dot(at, u), dot(at, w)), U=flat(u), W=flat(w))
 
     nx, ny, nz = split(swing('NORMAL', outward, 'WORLD', 'OBJECT'))
