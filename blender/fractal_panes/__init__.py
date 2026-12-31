@@ -5,7 +5,7 @@ import random
 from pathlib import Path
 
 import bpy
-from bpy.props import EnumProperty, IntProperty, StringProperty
+from bpy.props import BoolProperty, EnumProperty, IntProperty, StringProperty
 
 from . import core
 
@@ -90,6 +90,68 @@ class FP_OT_new(bpy.types.Operator):
         else:
             obj.data.materials.append(stack.material)
         return {'FINISHED'}
+
+
+class FP_OT_overlay(bpy.types.Operator):
+    """Lay fractal glass over a copy of the material this object already has"""
+    bl_idname = "fractal_panes.overlay"
+    bl_label = "Lay Over This Material"
+    bl_options = UNDO
+    preset: EnumProperty(name="Preset", items=preset_items)
+    everywhere: BoolProperty(name="Everywhere It Is Used", description="Also change other objects that share this material")
+
+    @classmethod
+    def poll(cls, context):
+        obj = context.object
+        return obj is not None and obj.active_material is not None and active_stack(context) is None
+
+    def execute(self, context):
+        obj, old = context.object, context.object.active_material
+        try:
+            stack = core.overlay(old, all_presets()[self.preset or next(iter(core.presets()))])
+        except ValueError as err:
+            self.report({'ERROR'}, str(err))
+            return {'CANCELLED'}
+        old.use_fake_user = True        # so it is still there to go back to after saving
+        # Pattern size is in the object's own units, which may be anything.
+        size = max(max(corner[k] for corner in obj.bound_box) - min(corner[k] for corner in obj.bound_box) for k in range(3))
+        stack.slab.inputs["Scale"].default_value *= size * 0.25
+        wearers = [o for o in bpy.data.objects if o == obj or self.everywhere and old in [s.material for s in o.material_slots]]
+        for wearer in wearers:
+            for slot in wearer.material_slots:
+                if slot.material == old:
+                    slot.material = stack.material
+        rigged = [o for o in wearers if moves(o)]
+        try:
+            for wearer in wearers if rigged else ():
+                core.hold(wearer)
+        except ValueError as err:
+            self.report({'WARNING'}, str(err))
+        if rigged:
+            core.set_values(stack.slab, {"Projection": "Moving Mesh"}, reset=False)
+        return {'FINISHED'}
+
+
+def moves(obj):
+    """Does this mesh bend, rather than just move about?"""
+    return obj.type == 'MESH' and (obj.data.shape_keys is not None or any(
+        m.type in {'ARMATURE', 'LATTICE', 'CURVE', 'HOOK', 'MESH_DEFORM', 'SURFACE_DEFORM', 'CLOTH', 'SOFT_BODY',
+                   'SIMPLE_DEFORM', 'WAVE'} for m in obj.modifiers))
+
+
+class FP_OT_hold(StackOperator, bpy.types.Operator):
+    """Pin the pattern to the object's resting shape, so it does not slide when a rig bends it.
+Adds two UV maps. Use it again after remodelling"""
+    bl_idname = "fractal_panes.hold"
+    bl_label = "Hold Pattern to Moving Mesh"
+
+    @classmethod
+    def poll(cls, context):
+        return super().poll(context) and context.object.type == 'MESH' and context.mode == 'OBJECT'
+
+    def act(self, stack, context):
+        core.hold(context.object)
+        core.set_values(stack.slab, {"Projection": "Moving Mesh"}, reset=False)
 
 
 class FP_OT_select(StackOperator, bpy.types.Operator):
@@ -191,7 +253,8 @@ class FP_OT_projection(StackOperator, bpy.types.Operator):
     bl_label = "Projection"
     choice: EnumProperty(items=[("Box", "Box", "From six sides, in object space. No UVs needed"),
                                 ("UV Map", "UV Map", "Follow the active UV map"),
-                                ("Flat", "Flat", "Straight down the object's Z axis")])
+                                ("Flat", "Flat", "Straight down the object's Z axis"),
+                                ("Moving Mesh", "Moving Mesh", "Stick to a rigged object. Use Hold Pattern on it first")])
 
     def act(self, stack, _context):
         core.set_values(stack.slab, {"Projection": self.choice}, reset=False)
@@ -317,6 +380,7 @@ class FP_PT_main(Panel, bpy.types.Panel):
         layout, stack = self.layout, active_stack(context)
         if stack is None:
             layout.operator_menu_enum("fractal_panes.new", "preset", icon='MATERIAL')
+            layout.operator_menu_enum("fractal_panes.overlay", "preset", icon='MOD_THICKNESS')
             return
         row = layout.row(align=True)
         row.operator_menu_enum("fractal_panes.load", "preset", icon='PRESET')
@@ -401,6 +465,7 @@ class FP_PT_glass(StackPanel, bpy.types.Panel):
     def draw(self, context):
         layout, stack = self.layout, active_stack(context)
         draw_choice(layout, "fractal_panes.projection", "Mapping", stack.slab.inputs["Projection"].default_value)
+        layout.operator("fractal_panes.hold", icon='PINNED')
         draw_sockets(layout, stack.slab, ("Scale", "Rotation", "Shift", "IOR", "Glass Tint", "Density"))
         layout.label(text="Top surface")
         draw_sockets(layout, stack.surface, ("Gloss", "Roughness", "Pearl", "Film"))

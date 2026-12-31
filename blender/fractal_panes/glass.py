@@ -22,6 +22,7 @@ from .maths import (X, absolute, apply, average, choose, clamp, cos, cross, dot,
 LIGHT = (("Through", 'RGBA'), ("Matt", 'RGBA'), ("Shiny", 'RGBA'), ("Glow", 'RGBA'), ("Rough", 'FLOAT'), ("Height", 'FLOAT'))
 WAVES = (1 / 640, 1 / 540, 1 / 450)     # red, green and blue, per nanometre
 RELIEF = 0.04
+HELD = ("Fractal Panes", "Fractal Panes Turned")    # the UV maps core.hold() makes
 
 
 FRAME = (("Place", 'VECTOR'), ("U", 'VECTOR'), ("W", 'VECTOR'))
@@ -106,8 +107,11 @@ def slab(i):
     box = lay(xyz(top * sign(nz) - end * sign(ny), side * sign(nx)), xyz(0.0, top, side + end))
     along = X(node("ShaderNodeTangent", direction_type='UV_MAP').outputs[0])
     uv = pack(FRAME, Place=X(coords["UV"]), U=along, W=cross(outward, along))
+    # Two maps, one turned a quarter: their tangents give both directions even on a mirrored half.
+    held = pack(FRAME, Place=X(node("ShaderNodeUVMap", uv_map=HELD[0]).outputs[0]), **{
+        axis: X(node("ShaderNodeTangent", direction_type='UV_MAP', uv_map=name).outputs[0]) for axis, name in zip("UW", HELD)})
     at = unpack(FRAME, choose(i["Projection"], {
-        "Box": box, "UV Map": uv, "Flat": lay((1.0, 0.0, 0.0), (0.0, 1.0, 0.0))}))
+        "Box": box, "UV Map": uv, "Flat": lay((1.0, 0.0, 0.0), (0.0, 1.0, 0.0)), "Moving Mesh": held}))
 
     # Snell: bend the view ray into the slab.
     eta = 1.0 / high(i["IOR"], 1.0)

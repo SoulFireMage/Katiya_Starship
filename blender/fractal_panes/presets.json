@@ -686,5 +686,121 @@
     "Shadow": 0.5
    }
   ]
+ },
+ "Beneath the Skin": {
+  "slab": {
+   "IOR": 1.35,
+   "Glass Tint": [
+    1.0,
+    0.65,
+    0.9
+   ],
+   "Density": 0.4,
+   "Step Depth": 0.3,
+   "Step Scale": 0.7,
+   "Step Hue": -0.13,
+   "Step Rotation": 0.5
+  },
+  "base": {
+   "Color": [
+    0.3,
+    0.01,
+    0.12
+   ],
+   "Roughness": 0.4
+  },
+  "surface": {
+   "Gloss": 0.0,
+   "Roughness": 0.3,
+   "Pearl": 0.0
+  },
+  "lock": true,
+  "panes": [
+   {
+    "Style": "Apollonian",
+    "Iterations": 6,
+    "Scale": 0.45,
+    "Depth": 0.15,
+    "Coverage": "Lines",
+    "Amount": 0.0005,
+    "Softness": 0.012,
+    "Flow": 0.15,
+    "Finish": "Light",
+    "Glow": 0.6,
+    "Opacity": 0.7,
+    "Color A": [
+     1.0,
+     0.12,
+     0.4
+    ],
+    "Color B": [
+     1.0,
+     0.25,
+     0.5
+    ],
+    "Color C": [
+     0.9,
+     0.08,
+     0.6
+    ],
+    "Shadow": 0.35
+   },
+   {
+    "Finish": "Light",
+    "Glow": 0.7,
+    "Opacity": 0.7,
+    "Shadow": 0.0
+   }
+  ]
+ },
+ "Engraved": {
+  "slab": {
+   "IOR": 1.2,
+   "Density": 0.0
+  },
+  "base": {
+   "Color": [
+    0.3,
+    0.01,
+    0.12
+   ],
+   "Roughness": 0.4
+  },
+  "surface": {
+   "Gloss": 0.0,
+   "Roughness": 0.25
+  },
+  "panes": [
+   {
+    "Style": "Apollonian",
+    "Iterations": 7,
+    "Scale": 0.25,
+    "Coverage": "Lines",
+    "Amount": 0.004,
+    "Softness": 0.02,
+    "Flow": 0.1,
+    "Finish": "Metal Leaf",
+    "Color A": [
+     1.0,
+     0.42,
+     0.5
+    ],
+    "Color B": [
+     1.0,
+     0.6,
+     0.5
+    ],
+    "Color C": [
+     0.95,
+     0.35,
+     0.6
+    ],
+    "Edges": "Etched",
+    "Etch": -0.6,
+    "Shadow": 0.6,
+    "Opacity": 0.9,
+    "Roughness": 0.28
+   }
+  ]
  }
 }

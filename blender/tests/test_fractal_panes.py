@@ -161,6 +161,41 @@ class Wiring(unittest.TestCase):
         self.assertTrue(any(n.type == 'GROUP_OUTPUT' and n.inputs["Coord"].is_linked for n in tree.nodes))
         self.assert_same(core.Stack.find(stack.material).to_recipe(), look)
 
+    def test_overlay_leaves_the_original_alone(self):
+        mine = bpy.data.materials.new("Mine")
+        if mine.node_tree is None:
+            mine.use_nodes = True
+        before = [(n.name, tuple(n.location)) for n in mine.node_tree.nodes]
+        bpy.ops.mesh.primitive_plane_add()
+        first = bpy.context.object
+        bpy.ops.mesh.primitive_plane_add()
+        second = bpy.context.object
+        for obj in (first, second):
+            obj.data.materials.append(mine)
+        self.assertEqual(bpy.ops.fractal_panes.overlay(preset="Engraved"), {'FINISHED'})
+        self.assertEqual(before, [(n.name, tuple(n.location)) for n in mine.node_tree.nodes])
+        self.assertEqual(first.active_material, mine)
+        stack = core.Stack.find(second.active_material)
+        self.assertEqual(stack.base.inputs["Backing"].links[0].from_node.type, 'BSDF_PRINCIPLED')
+        bpy.ops.fractal_panes.load(preset="Gilded Lace")
+        self.assertEqual(stack.base.inputs["Behind"].default_value, "Own Shader")
+        bare = bpy.data.materials.new("Bare")
+        if bare.node_tree is None:
+            bare.use_nodes = True
+        bare.node_tree.nodes.clear()
+        with self.assertRaises(ValueError):
+            core.overlay(bare)
+
+    def test_hold_keeps_other_uv_maps(self):
+        bpy.ops.mesh.primitive_uv_sphere_add()
+        obj = bpy.context.object
+        for _ in range(2):
+            core.hold(obj)
+        layers = obj.data.uv_layers
+        self.assertEqual([u.name for u in layers], ["UVMap", "Fractal Panes", "Fractal Panes Turned"])
+        self.assertTrue(layers["UVMap"].active_render)
+        self.assertEqual(layers.active.name, "UVMap")
+
     def test_ordinary_nodes_only(self):
         for name, recipe in core.presets().items():
             core.create(name, recipe)
@@ -287,6 +322,38 @@ class Pictures(unittest.TestCase):
         for lens in ({"flat": True}, {"flat": False}):
             np.testing.assert_allclose(shot(True, **lens), shot(False, **lens), atol=0.02)
 
+    def held(self, projection, shift=0.0, mirror=False):
+        """A panel seen at a slant, optionally carried off by a shape key, camera following."""
+        s = scene(camera=(1.5, -3, 3), size=64, samples=32)
+        s.camera.location.x += shift
+        stack = core.create("t", {**PLAIN, "slab": {"IOR": 1.3, "Density": 0, "Projection": projection}, "panes": [
+            {**DOT, "Scale": 0.5, "Depth": 0.0, "Centre": (0, 0, 0)}, {**DOT, "Scale": 0.4, "Depth": 0.6, "Centre": (0, 0, 0)}]})
+        obj = tile(stack)
+        if mirror:          # keep the far half; the modifier supplies the near one, and a Mandelbrot matches itself there
+            for vertex in obj.data.vertices:
+                vertex.co.y = max(vertex.co.y, 0)
+            obj.modifiers.new("m", 'MIRROR').use_axis = (False, True, False)
+        core.hold(obj)
+        if shift:
+            obj.shape_key_add()
+            key = obj.shape_key_add()
+            for point in key.data:
+                point.co.x += shift
+            key.value = 1
+        return shoot()
+
+    def test_moving_mesh_carries_the_pattern(self):
+        still = self.held("Box")
+        self.assertGreater(still.std(), 0.1)
+        np.testing.assert_allclose(self.held("Moving Mesh"), still, atol=0.25)
+        self.assertLess(np.abs(self.held("Moving Mesh", shift=0.7) - still).mean(), 0.01)
+        self.assertGreater(np.abs(self.held("Box", shift=0.7) - still).mean(), 0.05)     # which is why it is needed
+
+    def test_moving_mesh_mirrors_truly(self):
+        """On a mirrored half, depth must still run away from the eye, not toward it."""
+        whole, halved = self.held("Moving Mesh"), self.held("Moving Mesh", mirror=True)
+        self.assertLess(np.abs(whole - halved).mean(), 0.02)
+
     def test_refraction_makes_it_look_shallower(self):
         def shift(ior):
             scene(camera=(0, -4, 4), size=96, samples=8)
@@ -320,6 +387,16 @@ class Pictures(unittest.TestCase):
                 tile(core.create("t", {"base": {"Color": (1, 1, 1)}, "surface": {"Pearl": 0.5}, "panes": [
                     {"Coverage": "Full Sheet", "Finish": finish, "Etch": 0, **white}]}))
                 self.assertLess(shoot().mean(), 0.71)
+
+    def test_most_iterations_still_fit_in_cycles(self):
+        """Too many and Cycles gives up, painting the object black."""
+        top = next(row[5] for row in core.PANE_IN if row[1] == "Iterations")
+        for style in ("Mandelbrot", "Burning Ship", "Phoenix", "Newton"):
+            with self.subTest(style):
+                scene(samples=4, size=24)
+                tile(core.create("t", {**PLAIN, "panes": [
+                    {"Style": style, "Iterations": top, "Coverage": "Full Sheet", "Finish": "Light", "Glow": 1}]}))
+                self.assertGreater(shoot().max(), 0.05)
 
     def test_own_shader_shows_and_hidden_pane_steps_aside(self):
         scene(samples=4)

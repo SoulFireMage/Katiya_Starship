@@ -44,8 +44,11 @@ def _escape(kind):
             return madd(r, cos(angle), cx), madd(r, sin(angle), cy)
 
         def run(step, slope):
-            def body(z, dz, last, count, trap):
-                x, y, _ = split(z)
+            # Two vectors carry everything, so that no number has a chain of its own through the
+            # loop. Cycles would keep every link of such a chain, and run out of room.
+            def body(z, w, last):
+                x, y, count = split(z)
+                dz, trap, _ = split(w)
                 x2, y2 = x * x, y * y
                 r2 = x2 + y2
                 live = less(r2, FAR)
@@ -56,10 +59,10 @@ def _escape(kind):
                     nx, ny = madd(lx, cy, nx), madd(ly, cy, ny)
                     state["last"] = mix(last, z, live)
                 stretch = low(madd(dz, slope(r2), grow), 1e18)
-                state.update(z=mix(z, xyz(nx, ny), live), dz=mix(dz, stretch, live), count=count + live, trap=low(trap, r2))
+                state.update(z=mix(z, xyz(nx, ny, count + 1.0), live), w=mix(w, xyz(stretch, low(trap, r2)), live))
                 return state
 
-            start = dict(z=xyz(x0, y0), dz=1.0, count=0.0, trap=FAR)
+            start = dict(z=xyz(x0, y0), w=(1.0, FAR, 0.0))
             if kind == "Phoenix":
                 start["last"] = (0.0, 0.0, 0.0)
                 return repeat(times, body, **start)
@@ -70,15 +73,16 @@ def _escape(kind):
         if kind != "Phoenix":
             end = when(equal(n, 2.0), end, run(any_power, lambda r2: power(high(r2, 1e-20), (n - 1.0) * 0.5) * n))
 
-        x, y, _ = split(end["z"])
+        x, y, count = split(end["z"])
+        dz, trap, _ = split(end["w"])
         r2 = high(madd(x, x, y * y), 1e-12)
         body = less(r2, FAR)
         log_r = ln(r2) * 0.5
         rate = ln(2.0) if kind == "Phoenix" else ln(n)
-        steps = end["count"] - ln(high(log_r, 1e-3) / math.log(100.0)) / rate
+        steps = count - ln(high(log_r, 1e-3) / math.log(100.0)) / rate
         outside = ln(1.0 + high(steps, 0.0)) * 0.45
-        inside = sqrt(sqrt(end["trap"]))
-        away = sqrt(r2) * log_r / high(end["dz"], 1e-12)
+        inside = sqrt(sqrt(trap))
+        away = sqrt(r2) * log_r / high(dz, 1e-12)
         return mix(outside, inside, body), away * (1.0 - body), body
 
     return draw
@@ -90,8 +94,8 @@ def newton(p, times, n, seed):
     sx, sy, _ = split(seed)
     ax, ay = madd(sx, 0.5, 1.0), sy * 0.5
 
-    def body(z, count):
-        x, y, _ = split(z)
+    def body(z):        # the count rides in z's third place; see _escape
+        x, y, count = split(z)
         angle = atan2(y, x) * (1.0 - n)
         r = power(high(madd(x, x, y * y), 1e-9), (1.0 - n) * 0.5)
         # The step (z^n - 1) / (n z^(n-1)) is (z - z^(1-n)) / n.
@@ -99,13 +103,13 @@ def newton(p, times, n, seed):
         move = xyz(ax * dx - ay * dy, ax * dy + ay * dx)
         size = high(length(move), 1e-9)
         # Fades from 1 to 0 as the point settles, so the count has no steps in it.
-        return dict(z=z - move, count=count + clamp(madd(ln(size), 1 / math.log(1000), 1.0)))
+        settled = clamp(madd(ln(size), 1 / math.log(1000), 1.0))
+        return dict(z=xyz(x, y, count + settled) - move)
 
-    end = repeat(times, body, z=p, count=0.0)
-    x, y, _ = split(end["z"])
+    px, py, _ = split(p)
+    x, y, count = split(repeat(times, body, z=xyz(px, py))["z"])
     turns = atan2(y, x) / math.tau * n + 0.5 + n
     root = f_mod(floor(turns), n)
-    count = end["count"]
     return madd(count, 0.06, root / n), power(math.e, high(count - 1.5, 0.0) * -0.5) * 0.35, less(f_mod(root, 2.0), 0.5)
 
 

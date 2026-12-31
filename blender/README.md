@@ -81,7 +81,10 @@ makes EEVEE recompile, which took about 2.5 s for a two-pane stack.
   poke out of the surface.
 - **Box mapping** has seams where a curved object turns from one side to the next. Use UV
   Map if they show.
-- **Zoom** runs out near 10,000x, where single-precision numbers do.
+- **Zoom has a floor.** Blender's materials work to about seven digits, so any fractal turns to
+  steps once the view is a few hundred-thousandths of the object's size across. Moving the camera
+  closer and turning up a pane's **Zoom** both run into it. Keep the object's origin on or near the
+  object, use *Box* or *Flat* mapping rather than *UV Map*, and more samples will not help.
 - **Iterations and the switches** (Power, Symmetry, Twist, Flow, Pearl) take plain or keyframed
   numbers. Do not plug a texture into them.
 - **Edges: Etched** triples the cost of that pane and all panes above it. Best on the top one.
