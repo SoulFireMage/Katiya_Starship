@@ -1,8 +1,8 @@
 import sys,bpy,io,base64
-sys.path.insert(0,"/tmp"); import sea
+sys.path.insert(0,"/w/blender/tests"); import tmp_sea as sea
 from PIL import Image
-cols=[("/old/blender","CUDA"),("/w/blender","CUDA"),("/old/blender","OPTIX"),("/w/blender","OPTIX"),("/w/blender","EEVEE")]
-W=(6e-4,1e-4,3e-5); sheet=Image.new("RGB",(1500,900))
+cols=[("/nofix","CUDA"),("/w/blender","CUDA"),("/nofix","OPTIX"),("/w/blender","OPTIX"),("/w/blender","EEVEE")]
+W=(3e-4,6e-5,2e-5); sheet=Image.new("RGB",(1500,900))
 for ci,(pkg,dev) in enumerate(cols):
     s,o,co=sea.setup(pkg); s.cycles.samples=128; s.eevee.taa_render_samples=32
     if dev=="EEVEE": s.render.engine='BLENDER_EEVEE'

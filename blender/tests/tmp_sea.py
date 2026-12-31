@@ -9,8 +9,8 @@ def setup(pkg):
     c=bpy.data.cameras.new("c"); c.sensor_width=c.lens=36; c.clip_start=1e-7; co=bpy.data.objects.new("c",c); s.collection.objects.link(co); s.camera=co
     s.render.image_settings.file_format='PNG'; s.cycles.use_denoising=False
     return s,o,co
-def go(s,o,co,w,n,p,x=-0.743643887,y=0.131825904):
+def go(s,o,co,w,n,p,x=-0.743623887,y=0.131808904):
     s.render.resolution_x=s.render.resolution_y=n; co.matrix_world=o.matrix_world@Matrix.Translation((x,y,w)); s.render.filepath=p; t=time.time(); bpy.ops.render.render(write_still=True); print("SEA",p,round(time.time()-t,1),flush=True)
 if __name__=="__main__":
     pkg,out=sys.argv[-2:]; s,o,co=setup(pkg); s.render.engine='CYCLES'; s.cycles.device='CPU'; s.cycles.samples=16
-    for k,w in enumerate((1e-3,1e-4,2e-5)): go(s,o,co,w,300,out+f"{k}.png")
+    for k,w in enumerate((3e-4,6e-5,2e-5)): go(s,o,co,w,300,out+f"{k}.png")
