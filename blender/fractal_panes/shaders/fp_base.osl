@@ -1,0 +1,27 @@
+/* Fractal Panes - Base: what sits under the deepest pane.
+ * SPDX-License-Identifier: GPL-3.0-or-later */
+#include "stdcycles.h"
+
+shader fp_base(
+    color Color = color(0.02, 0.03, 0.05),
+    float SeeThrough = 0.0,
+    float Metallic = 0.0,
+    float Roughness = 0.3,
+    vector Ray = vector(0, 0, 1),
+    float Depth = 0.0,
+    color GlassTint = color(0.75, 0.92, 0.95),
+    float Density = 0.5,
+    output closure color Shader = 0)
+{
+    color one_way = pow(max(GlassTint, color(1e-3)), max(Density * Depth, 0.0) * Ray[2]);
+    color two_way = pow(max(GlassTint, color(1e-3)), max(Density * Depth, 0.0) * (1.0 + Ray[2]));
+    float s = clamp(SeeThrough, 0.0, 1.0), m = clamp(Metallic, 0.0, 1.0);
+    float r = max(Roughness * Roughness, 1e-4);
+    vector T = normalize(cross(N, fabs(N[0]) < 0.9 ? vector(1, 0, 0) : vector(0, 1, 0)));
+    if (s > 0.0)
+        Shader += s * one_way * transparent();
+    if (s < 1.0) {
+        Shader += (1.0 - s) * (1.0 - m) * two_way * Color * diffuse(N);
+        Shader += (1.0 - s) * m * two_way * Color * microfacet("ggx", N, T, r, r, 0.0, 0);
+    }
+}

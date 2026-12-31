@@ -1,0 +1,33 @@
+/* Fractal Panes - Surface: the polished (or frosted) top face of the slab.
+ * SPDX-License-Identifier: GPL-3.0-or-later */
+#include "stdcycles.h"
+
+float fresnel_glass(float c, float ior)
+{
+    float g = sqrt(max(ior * ior - 1.0 + c * c, 0.0));
+    float a = (g - c) / (g + c), b = (c * (g + c) - 1.0) / (c * (g - c) + 1.0);
+    return 0.5 * a * a * (1.0 + b * b);
+}
+
+shader fp_surface(
+    closure color Stack = 0,
+    float Gloss = 1.0,
+    float Roughness = 0.03,
+    float IOR = 1.45,
+    float Pearl = 0.0,
+    float Film = 380.0,
+    output closure color Shader = 0)
+{
+    float c = clamp(dot(N, I), 0.0, 1.0);
+    float n = max(IOR, 1.001);
+    color F = clamp(Gloss, 0.0, 1.0) * fresnel_glass(c, n);
+    if (Pearl > 0.0) {
+        float ct = sqrt(1.0 - (1.0 - c * c) / (n * n));
+        float path = 4.0 * M_PI * n * Film * ct;
+        color film = color(0.5 - 0.5 * cos(path / 640.0), 0.5 - 0.5 * cos(path / 540.0), 0.5 - 0.5 * cos(path / 450.0));
+        F = F + (color(1.0) - F) * film * clamp(Pearl, 0.0, 1.0) * 0.6;
+    }
+    float r = max(Roughness * Roughness, 1e-4);
+    vector T = normalize(cross(N, fabs(N[0]) < 0.9 ? vector(1, 0, 0) : vector(0, 1, 0)));
+    Shader = Stack * (color(1.0) - F) + F * microfacet("ggx", N, T, r, r, 0.0, 0);
+}

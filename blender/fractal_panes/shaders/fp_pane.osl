@@ -1,0 +1,477 @@
+/* Fractal Panes - Pane
+ * One sheet of glass with one fractal on it. It takes whatever is Behind it
+ * and returns the result of looking through this pane at that, so panes
+ * chain: Pane(Pane(Pane(Base))).
+ * SPDX-License-Identifier: GPL-3.0-or-later */
+#include "stdcycles.h"
+
+#define MANDELBROT 0
+#define JULIA 1
+#define BURNING_SHIP 2
+#define TRICORN 3
+#define PHOENIX 4
+#define NEWTON 5
+#define APOLLONIAN 6
+#define HYPERBOLIC 7
+#define KALEIDOSCOPE 8
+#define HULL 9
+#define NEBULA 10
+
+/* What a pattern reports about a point. */
+struct Mark {
+    float v;     /* smooth colour coordinate */
+    float line;  /* distance to the nearest line of the design, in pattern units */
+    float body;  /* 1 inside the solid shape, 0 outside */
+};
+
+struct Recipe {
+    int style;
+    int iterations;
+    float power;
+    vector seed;
+    vector centre;
+    float zoom;
+    float symmetry;
+    float twist;
+    float flow;
+};
+
+vector rot2(vector p, float a)
+{
+    float c = cos(a), s = sin(a);
+    return vector(p[0] * c - p[1] * s, p[0] * s + p[1] * c, 0);
+}
+vector cmul(vector a, vector b)
+{
+    return vector(a[0] * b[0] - a[1] * b[1], a[0] * b[1] + a[1] * b[0], 0);
+}
+vector cdiv(vector a, vector b)
+{
+    float m = max(b[0] * b[0] + b[1] * b[1], 1e-20);
+    return vector(a[0] * b[0] + a[1] * b[1], a[1] * b[0] - a[0] * b[1], 0) / m;
+}
+vector cpow(vector z, float n)
+{
+    if (n == 2.0)
+        return vector(z[0] * z[0] - z[1] * z[1], 2 * z[0] * z[1], 0);
+    float r = hypot(z[0], z[1]);
+    if (r < 1e-12)
+        return vector(0);
+    float a = atan2(z[1], z[0]) * n;
+    return pow(r, n) * vector(cos(a), sin(a), 0);
+}
+
+/* z -> z^n + c and its folded cousins. */
+void escape_time(Recipe R, vector q, output Mark m)
+{
+    int st = R.style;
+    float n = max(R.power, 1.5);
+    int julia = (st == JULIA || st == PHOENIX);
+    vector z = julia ? q : vector(0);
+    vector c = julia ? vector(R.seed[0], R.seed[1], 0) : q;
+    vector dz = julia ? vector(1, 0, 0) : vector(0);
+    vector zp = vector(0), dp = vector(0);
+    float trap = 1e9, r2 = 0;
+    int i = 0;
+    for (i = 0; i < R.iterations; i++) {
+        if (st == BURNING_SHIP) {
+            dz = vector(z[0] < 0 ? -dz[0] : dz[0], z[1] < 0 ? -dz[1] : dz[1], 0);
+            z = vector(fabs(z[0]), fabs(z[1]), 0);
+        }
+        else if (st == TRICORN) {
+            z[1] = -z[1];
+            dz[1] = -dz[1];
+        }
+        if (st == PHOENIX) {
+            vector nz = cpow(z, 2.0) + vector(c[0], 0, 0) + c[1] * zp;
+            vector nd = 2 * cmul(z, dz) + c[1] * dp;
+            zp = z; dp = dz; z = nz; dz = nd;
+        }
+        else {
+            dz = n * cmul((n == 2.0) ? z : cpow(z, n - 1.0), dz);
+            if (!julia)
+                dz[0] += 1.0;
+            z = cpow(z, n) + c;
+        }
+        r2 = z[0] * z[0] + z[1] * z[1];
+        trap = min(trap, r2);
+        if (r2 > 1e4)
+            break;
+    }
+    if (r2 > 1e4) {
+        float r = sqrt(r2);
+        float smooth_n = i + 1 - log(log(r) / log(100.0)) / log(n);
+        m.v = 0.45 * log(1.0 + max(smooth_n, 0.0));
+        m.line = r * log(r) / max(hypot(dz[0], dz[1]), 1e-12);
+        m.body = 0;
+    }
+    else {
+        m.v = sqrt(sqrt(trap));
+        m.line = 0;
+        m.body = 1;
+    }
+}
+
+/* Root-finding basins of z^n = 1. */
+void newton(Recipe R, vector q, output Mark m)
+{
+    float n = max(floor(R.power + 0.5), 3.0);
+    vector relax = vector(1.0 + 0.5 * R.seed[0], 0.5 * R.seed[1], 0);
+    vector z = q;
+    float e = 1, last = 1;
+    int i = 0;
+    for (i = 0; i < R.iterations; i++) {
+        vector zn1 = cpow(z, n - 1.0);
+        vector step_ = cmul(relax, cdiv(cmul(zn1, z) - vector(1, 0, 0), n * zn1));
+        z -= step_;
+        last = e;
+        e = hypot(step_[0], step_[1]);
+        if (e < 1e-3)
+            break;
+    }
+    float sn = i + clamp(log(1e-3 / max(e, 1e-12)) / log(max(last, 2e-3) / max(e, 1e-12)), -1.0, 1.0) * -1.0;
+    float root = floor(mod(atan2(z[1], z[0]) / M_2PI * n + 0.5 + n, n));
+    m.v = root / n + 0.04 * sn;
+    m.line = 0.35 * exp(-0.32 * max(sn - 3.0, 0.0));
+    m.body = mod(root, 2.0) < 0.5 ? 1 : 0;
+}
+
+/* Circle packing by repeated inversion. */
+void apollonian(Recipe R, vector q, output Mark m)
+{
+    float s = clamp(1.15 + 0.35 * R.seed[0], 0.8, 1.9);
+    vector z = q;
+    float k = 1, trap = 1e9;
+    int count = min(R.iterations, 12);
+    for (int i = 0; i < count; i++) {
+        z[0] = 2.0 * (0.5 * z[0] + 0.5 - floor(0.5 * z[0] + 0.5)) - 1.0;
+        z[1] = 2.0 * (0.5 * z[1] + 0.5 - floor(0.5 * z[1] + 0.5)) - 1.0;
+        float r2 = max(z[0] * z[0] + z[1] * z[1], 1e-9);
+        trap = min(trap, r2);
+        float f = s / r2;
+        z *= f;
+        k *= f;
+    }
+    m.v = 0.8 * sqrt(trap) + 0.06 * log(k);
+    m.line = 0.5 * min(fabs(z[0]), fabs(z[1])) / k;
+    m.body = trap < 0.12 ? 1 : 0;
+}
+
+/* Regular {p,q} tiling of the Poincare disc; the outside is its mirror image. */
+void hyperbolic(Recipe R, vector q0, output Mark m)
+{
+    float p = clamp(floor(R.power + 0.5), 3, 12);
+    float q = floor(R.seed[0] + 0.5);
+    /* Hyperbolic only when (p-2)(q-2) > 4; push q up until it is. */
+    q = max(q, floor(4.0 / (p - 2.0)) + 3.0);
+    float cq = cos(M_PI / q), sp = sin(M_PI / p);
+    float den = sqrt(max(cq * cq - sp * sp, 1e-6));
+    float cx = cq / den, rad = sp / den, wedge = M_2PI / p;
+    vector z = q0;
+    float k = 1, flips = 0;
+    float r2 = z[0] * z[0] + z[1] * z[1];
+    if (r2 > 1.0) {
+        z /= r2;
+        k /= r2;
+    }
+    float edge = 1e9;
+    int count = min(R.iterations, 40);
+    for (int i = 0; i < count; i++) {
+        float a = atan2(z[1], z[0]);
+        a = a - wedge * floor(a / wedge + 0.5);
+        float r = hypot(z[0], z[1]);
+        z = r * vector(cos(a), fabs(sin(a)), 0);
+        vector d = z - vector(cx, 0, 0);
+        float d2 = dot(d, d);
+        edge = sqrt(d2) - rad;
+        if (edge >= 0)
+            break;
+        float f = rad * rad / d2;
+        z = vector(cx, 0, 0) + d * f;
+        k *= f;
+        flips += 1;
+    }
+    m.v = 0.13 * flips + 0.5 * hypot(z[0], z[1]);
+    m.line = max(edge, 0.0) / k;
+    m.body = mod(flips, 2.0) < 0.5 ? 1 : 0;
+}
+
+/* Mirror, turn, enlarge, repeat: snowflakes, lace, Sierpinski relatives. */
+void kaleidoscope(Recipe R, vector q, output Mark m)
+{
+    vector z = q;
+    float grow = clamp(R.power, 1.2, 4.0), k = 1, trap = 1e9, near = 1e9;
+    vector off = vector(0.9 + 0.5 * R.seed[0], 0.35 + 0.5 * R.seed[1], 0);
+    int count = min(R.iterations, 14);
+    for (int i = 0; i < count; i++) {
+        z = vector(fabs(z[0]), fabs(z[1]), 0);
+        if (z[1] > z[0])
+            z = vector(z[1], z[0], 0);
+        z = rot2(z, R.seed[2]);
+        z = z * grow - off * (grow - 1.0);
+        k *= grow;
+        float r = hypot(z[0], z[1]);
+        trap = min(trap, r);
+        /* Finer generations are drawn finer still, or they clot. */
+        near = min(near, min(fabs(z[1]), 0.8 * fabs(r - 0.7)) / pow(k, 0.7));
+    }
+    m.v = 0.6 * trap + 0.1 * log(1.0 + hypot(z[0], z[1]));
+    m.line = near;
+    m.body = hypot(z[0], z[1]) / k < 1.6 / k ? 1 : (trap < 0.35 ? 1 : 0);
+}
+
+/* Randomly subdivided plates: hull panelling, circuitry. */
+void hull(Recipe R, vector q, output Mark m)
+{
+    float size = 1, id = 0, edge = 1e9;
+    float split = clamp(0.62 + 0.3 * R.seed[0], 0.1, 0.95);
+    vector cell = vector(0), f = vector(0);
+    int count = min(R.iterations, 7);
+    for (int i = 0; i < count; i++) {
+        cell = vector(floor(q[0] / size), floor(q[1] / size), 0);
+        f = q - (cell + vector(0.5, 0.5, 0)) * size;
+        id = cellnoise(point(cell[0] + 0.5, cell[1] + 0.5, i * 17.0 + 0.5 + R.seed[1] * 31.0));
+        edge = 0.5 * size - max(fabs(f[0]), fabs(f[1]));
+        if (i > 0 && id > split)
+            break;
+        size *= 0.5;
+    }
+    m.v = id * 3.7;
+    m.line = edge;
+    m.body = id - floor(id * 7.0) / 7.0 < 0.07 ? 1 : 0;
+}
+
+/* Cloud folded through itself. */
+void nebula(Recipe R, vector q, output Mark m)
+{
+    point p = point(q[0], q[1], R.seed[2]) + vector(R.seed[0], R.seed[1], 0) * 7.0;
+    int octaves = clamp(R.iterations, 1, 8);
+    for (int j = 0; j < 2; j++) {
+        vector w = 0;
+        float a = 0.5, f = 1;
+        for (int i = 0; i < min(octaves, 4); i++) {
+            w += a * (vector)snoise(p * f);
+            a *= 0.5;
+            f *= 2.03;
+        }
+        p += 0.55 * R.power * w;
+    }
+    float sum = 0, ridge = 0, a = 0.5, f = 1.5;
+    for (int i = 0; i < octaves; i++) {
+        float s = snoise(p * f);
+        sum += a * s;
+        ridge += a * (1.0 - fabs(s));
+        a *= 0.5;
+        f *= 2.03;
+    }
+    m.v = 0.5 + 0.9 * sum;
+    m.line = 0.25 * clamp(1.0 - ridge, 0.0, 1.0);
+    m.body = smoothstep(0.45, 0.6, m.v);
+}
+
+void draw(Recipe R, vector p, output Mark m)
+{
+    vector q = p;
+    if (R.flow != 0.0)
+        q += R.flow * 0.35 * ((vector)snoise(point(p[0], p[1], 3.7) * 1.3)) * vector(1, 1, 0);
+    float stretch = 1;
+    float r = hypot(q[0], q[1]);
+    if (R.twist != 0.0) {
+        q = rot2(q, R.twist * log(max(r, 1e-6)));
+        stretch = sqrt(1.0 + R.twist * R.twist);
+    }
+    if (R.symmetry >= 2.0) {
+        float w = M_2PI / floor(R.symmetry);
+        float a = atan2(q[1], q[0]);
+        a = fabs(a - w * floor(a / w + 0.5));
+        q = r * vector(cos(a), sin(a), 0);
+    }
+    float zoom = max(R.zoom, 1e-6);
+    q = q / zoom + vector(R.centre[0], R.centre[1], 0);
+
+    if (R.style == NEWTON)
+        newton(R, q, m);
+    else if (R.style == APOLLONIAN)
+        apollonian(R, q, m);
+    else if (R.style == HYPERBOLIC)
+        hyperbolic(R, q, m);
+    else if (R.style == KALEIDOSCOPE)
+        kaleidoscope(R, q, m);
+    else if (R.style == HULL)
+        hull(R, q, m);
+    else if (R.style == NEBULA)
+        nebula(R, q, m);
+    else
+        escape_time(R, q, m);
+    /* Bring distances back to pattern units so line width survives zoom. */
+    m.line *= zoom / stretch;
+}
+
+/* How much of the pane is painted here. */
+float cover(Mark m, int mode, float amount, float softness, float bands, float phase)
+{
+    float s = max(softness, 1e-4);
+    if (mode == 0)       /* lines */
+        return 1.0 - smoothstep(amount * 0.2, amount * 0.2 + s * 0.2, m.line);
+    if (mode == 1)       /* solid shapes, feathered outward */
+        return max(m.body, 1.0 - smoothstep(0.0, s * 0.2, m.line));
+    if (mode == 2) {     /* contour bands */
+        float x = m.v * bands + phase;
+        x = fabs(x - floor(x) - 0.5) * 2.0;
+        return 1.0 - smoothstep(amount - 0.5 * s, amount + 0.5 * s, x);
+    }
+    if (mode == 3)       /* veil: fades with the field */
+        return smoothstep(1.0 - amount - s, 1.0 - amount + s, m.v);
+    if (mode == 4)       /* everything except the lines */
+        return smoothstep(amount * 0.2, amount * 0.2 + s * 0.2, m.line);
+    return 1.0;          /* full sheet */
+}
+
+color cycle3(color a, color b, color c, float t)
+{
+    float x = 3.0 * (t - floor(t));
+    if (x < 1.0)
+        return mix(a, b, smoothstep(0.0, 1.0, x));
+    if (x < 2.0)
+        return mix(b, c, smoothstep(0.0, 1.0, x - 1.0));
+    return mix(c, a, smoothstep(0.0, 1.0, x - 2.0));
+}
+
+/* Interference tint of a thin film, sampled at three wavelengths. */
+color thin_film(float nm, float cosi)
+{
+    float n = 1.5;
+    float ct = sqrt(1.0 - (1.0 - cosi * cosi) / (n * n));
+    float path = 4.0 * M_PI * n * nm * ct;
+    return color(0.5 - 0.5 * cos(path / 640.0), 0.5 - 0.5 * cos(path / 540.0), 0.5 - 0.5 * cos(path / 450.0));
+}
+
+shader fp_pane(
+    closure color Behind = 0,
+    point Coord = point(u, v, 0),
+    vector Ray = vector(0, 0, 1),
+    vector AxisU = vector(1, 0, 0),
+    vector AxisV = vector(0, 1, 0),
+    int Style = 1,
+    int Iterations = 60,
+    float Power = 2.0,
+    vector Seed = vector(-0.8, 0.156, 0),
+    vector Centre = vector(0),
+    float Zoom = 1.0,
+    float Symmetry = 0.0,
+    float Twist = 0.0,
+    float Flow = 0.0,
+    float Depth = 0.0,
+    float Scale = 1.0,
+    float Rotation = 0.0,
+    vector Shift = vector(0),
+    color ColorA = color(0.02, 0.10, 0.45),
+    color ColorB = color(0.10, 0.75, 0.85),
+    color ColorC = color(0.95, 0.85, 0.55),
+    float Bands = 1.0,
+    float Phase = 0.0,
+    float HueShift = 0.0,
+    int Coverage = 0,
+    float Amount = 0.3,
+    float Softness = 0.2,
+    float Opacity = 1.0,
+    float Stain = 0.0,
+    float Metallic = 0.0,
+    float Pearl = 0.0,
+    float Film = 420.0,
+    float Glow = 0.0,
+    float Roughness = 0.25,
+    float Etch = 0.0,
+    float Shadow = 0.3,
+    color GlassTint = color(0.75, 0.92, 0.95),
+    float Density = 0.5,
+    output closure color Shader = 0,
+    output color Color = 0,
+    output float Alpha = 0,
+    output float Value = 0)
+{
+    Recipe R;
+    R.style = Style;
+    R.iterations = clamp(Iterations, 1, 500);
+    R.power = Power;
+    R.seed = Seed;
+    R.centre = Centre;
+    R.zoom = Zoom;
+    R.symmetry = Symmetry;
+    R.twist = Twist;
+    R.flow = Flow;
+
+    float k = 1.0 / max(Scale, 1e-6);
+    vector at = vector(Coord[0], Coord[1], 0) + vector(Ray[0], Ray[1], 0) * Depth - Shift;
+    at[2] = 0;
+    vector p = rot2(at, -Rotation) * k;
+
+    Mark m;
+    draw(R, p, m);
+    float cov = cover(m, Coverage, Amount, Softness, Bands, Phase);
+    float a = clamp(cov * Opacity, 0.0, 1.0);
+
+    color col = cycle3(ColorA, ColorB, ColorC, m.v * Bands + Phase);
+    if (HueShift != 0.0) {
+        color h = transformc("rgb", "hsv", col);
+        h[0] = h[0] + HueShift - floor(h[0] + HueShift);
+        col = transformc("hsv", "rgb", h);
+    }
+
+    /* Pressed relief: slope of the coverage, by finite difference. */
+    normal Nn = N;
+    if (Etch != 0.0 && a > 0.0) {
+        float e = 0.004;
+        Mark mx, my;
+        draw(R, p + vector(e, 0, 0), mx);
+        draw(R, p + vector(0, e, 0), my);
+        float sx = cover(mx, Coverage, Amount, Softness, Bands, Phase) - cov;
+        float sy = cover(my, Coverage, Amount, Softness, Bands, Phase) - cov;
+        vector g = rot2(vector(sx, sy, 0), Rotation) * (0.04 / e) * Etch;
+        g /= max(1.0, length(g) / 0.8);
+        Nn = normalize(N - AxisU * g[0] - AxisV * g[1]);
+        if (dot(Nn, I) < 0.02)
+            Nn = N;
+    }
+
+    /* Paint seen through the glass above it, there and back. */
+    color fade = pow(max(GlassTint, color(1e-3)), max(Density * Depth, 0.0) * (1.0 + Ray[2]));
+
+    closure color paint = 0;
+    float stain = clamp(Stain, 0.0, 1.0);
+    if (a > 0.0) {
+        float cosi = clamp(dot(Nn, I), 0.0, 1.0);
+        float alpha_r = max(Roughness * Roughness, 1e-4);
+        vector T = normalize(cross(Nn, fabs(Nn[0]) < 0.9 ? vector(1, 0, 0) : vector(0, 1, 0)));
+        float metal = clamp(Metallic, 0.0, 1.0), pearl = clamp(Pearl, 0.0, 1.0);
+        color film = thin_film(Film * (0.75 + 0.5 * m.v), cosi);
+        /* Pearl takes its share of the light first; the body gets the rest. */
+        color keep = color(1.0) - pearl * 0.75 * film;
+        color edge = col + (color(1.0) - col) * pow(1.0 - cosi, 5.0);
+
+        if (metal < 1.0)
+            paint += col * keep * (1.0 - metal) * diffuse(Nn);
+        if (metal > 0.0)
+            paint += edge * keep * metal * microfacet("ggx", Nn, T, alpha_r, alpha_r, 0.0, 0);
+        if (pearl > 0.0)
+            paint += film * pearl * 0.75 * microfacet("ggx", Nn, T, alpha_r, alpha_r, 0.0, 0);
+    }
+
+    /* Shadow dropped on everything below: this pane again, slipped sideways. */
+    float shade = 0;
+    if (Shadow > 0.0) {
+        Mark ms;
+        draw(R, p + vector(0.035, -0.05, 0), ms);
+        shade = Shadow * Opacity * (1.0 - stain) * cover(ms, Coverage, Amount, Softness + 0.25, Bands, Phase);
+    }
+
+    /* A stained mark filters what lies behind it; a painted one hides it. */
+    color pass = (color(1.0 - a) + a * stain * col) * (1.0 - clamp(shade, 0.0, 1.0));
+    Shader = Behind * pass + paint * (a * (1.0 - stain)) * fade;
+    if (Glow > 0.0)
+        Shader += col * fade * (a * Glow) * emission();
+
+    Color = col;
+    Alpha = a;
+    Value = m.v;
+}
