@@ -69,10 +69,12 @@ caustics and no real refraction bounces, which is why it stays quick.
   hidden is skipped. *Shadow* above 0 doubles a pane;
   *Etch* triples it. Two to four panes is the sweet spot, and past five the eye stops
   separating them.
-- **Many pearly panes on a GPU:** Cycles gives OSL on the GPU 1024 bytes per shading point for
-  reflections, and silently drops what does not fit, which darkens the picture. Panes are
-  built to stay inside that, but see the note on stress results below if you stack more than
-  five half-transparent enamel-and-pearl panes over one spot.
+- **First GPU render is slow.** Cycles compiled for about four minutes on the cards tested
+  (L4, A10G), once. After that a new or edited stack added no noticeable delay.
+- **Eight see-through panes on a GPU:** Cycles gives OSL 1024 bytes per shading point for
+  reflections, and drops what does not fit. Four half-transparent enamel-and-pearl panes over
+  one spot rendered correctly; eight metal or pearl ones did not. Opaque paint is safe at any
+  count, because hidden panes take no room. The CPU has no such limit.
 - Pearl colour is thin-film interference worked out at three wavelengths, not a full spectrum.
 
 ## For tinkering

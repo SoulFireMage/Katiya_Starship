@@ -23,3 +23,6 @@ __pycache__/
 
 # Blender backups
 *.blend1
+
+# Built by blender/tests/diagnose_gpu.py
+/blender/tests/*.blend
