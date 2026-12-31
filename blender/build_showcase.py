@@ -2,7 +2,7 @@
 
     blender -b --factory-startup --python blender/build_showcase.py -- out.blend
 
-Build it with the oldest supported Blender (4.2) so that every later one can open it.
+Build it with the oldest supported Blender (5.0) so that every later one can open it.
 """
 import math
 import sys
@@ -62,7 +62,10 @@ def build(path):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene
     scene.name = "Fractal Panes"
-    core.enable_osl(scene)
+    # Opens in EEVEE, which runs on any card. Switch to Cycles for finer light.
+    scene.render.engine = 'BLENDER_EEVEE'
+    scene.eevee.taa_samples, scene.eevee.taa_render_samples = 16, 64
+    scene.cycles.device = 'GPU'
     scene.cycles.samples, scene.cycles.use_denoising = 128, True
     scene.cycles.preview_samples, scene.cycles.use_preview_denoising = 32, True
     scene.render.resolution_x, scene.render.resolution_y = 1920, 1080
@@ -70,7 +73,8 @@ def build(path):
     scene.frame_end = 96
 
     world = scene.world = bpy.data.worlds.new("Studio")
-    world.use_nodes = True
+    if world.node_tree is None:
+        world.use_nodes = True
     back = next(n for n in world.node_tree.nodes if n.type == 'BACKGROUND')
     sky = world.node_tree.nodes.new("ShaderNodeTexGradient")
     ramp = world.node_tree.nodes.new("ShaderNodeValToRGB")
@@ -96,12 +100,13 @@ def build(path):
         materials[name] = stack.material
         x, z = (i % 4 - 1.5) * SPACING, (0.5 - i // 4) * SPACING
         panel(gallery, name, x, z).data.materials.append(stack.material)
-        if recipe["base"].get("See Through"):
+        if recipe["base"].get("Behind") == "See-through":
             # Cycles hides lamps from the camera, even through glass, so light these with a glowing board.
             board = panel(gallery, name + " light box", x, z)
             board.location.y, board.scale = 0.25, (0.93, 0.93, 1)
             glow = bpy.data.materials.new(name + " light box")
-            glow.use_nodes = True
+            if glow.node_tree is None:
+                glow.use_nodes = True
             glow.node_tree.nodes.clear()
             lamp = glow.node_tree.nodes.new("ShaderNodeEmission")
             lamp.inputs["Color"].default_value = (1, 0.93, 0.82, 1)
@@ -139,7 +144,7 @@ def build(path):
     area(curved, "Hull Key", away + Vector((-5, -5, 6)), away, 3, 800, (1, 0.94, 0.86))
     area(curved, "Hull Rim", away + Vector((5, 4, 4)), away, 3, 700, (0.75, 0.86, 1))
     area(curved, "Hull Fill", away + Vector((4, -7, -2)), away, 4, 160)
-    camera(curved, "Hull Camera", away + Vector((0, -11.5, 3.2)), away, 48)
+    camera(curved, "Hull Camera", away + Vector((0, -11.5, 3.2)), away, 41)
 
     scene.camera = eye
     scene.frame_set(1)

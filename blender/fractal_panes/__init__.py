@@ -1,13 +1,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Fractal Panes: layered fractal glass, metal and pearl for Cycles."""
+"""Fractal Panes: layered fractal glass, metal and pearl."""
 import json
 import random
 from pathlib import Path
 
 import bpy
-from bpy.props import BoolProperty, EnumProperty, IntProperty, StringProperty
+from bpy.props import EnumProperty, IntProperty, StringProperty
 
-from . import core, preview
+from . import core
 
 UNDO = {'REGISTER', 'UNDO'}
 
@@ -60,7 +60,7 @@ class StackOperator:
     def execute(self, context):
         try:
             self.act(active_stack(context), context)
-        except (ValueError, core.OSLError) as err:
+        except ValueError as err:
             self.report({'ERROR'}, str(err))
             return {'CANCELLED'}
         return {'FINISHED'}
@@ -83,28 +83,12 @@ class FP_OT_new(bpy.types.Operator):
 
     def execute(self, context):
         name = self.preset or next(iter(core.presets()))
-        try:
-            stack = core.create(name, all_presets()[name])
-        except core.OSLError as err:
-            self.report({'ERROR'}, str(err))
-            return {'CANCELLED'}
+        stack = core.create(name, all_presets()[name])
         obj = context.object
         if obj.material_slots:
             obj.active_material = stack.material
         else:
             obj.data.materials.append(stack.material)
-        core.enable_osl(context.scene)
-        return {'FINISHED'}
-
-
-class FP_OT_enable(bpy.types.Operator):
-    """Switch this scene to Cycles with Open Shading Language on"""
-    bl_idname = "fractal_panes.enable"
-    bl_label = "Turn On Cycles + OSL"
-    bl_options = UNDO
-
-    def execute(self, context):
-        core.enable_osl(context.scene)
         return {'FINISHED'}
 
 
@@ -175,20 +159,20 @@ class FP_OT_style(StackOperator, bpy.types.Operator):
     """Choose the fractal, with starting numbers that suit it"""
     bl_idname = "fractal_panes.style"
     bl_label = "Fractal"
-    choice: EnumProperty(items=[(str(i), name, tip) for i, name, tip, *_ in core.STYLES])
+    choice: EnumProperty(items=[(name, name, tip) for name, tip, *_ in core.STYLES])
 
     def act(self, stack, _context):
-        core.set_style(pattern_node(stack), int(self.choice))
+        core.set_style(pattern_node(stack), self.choice)
 
 
 class FP_OT_coverage(StackOperator, bpy.types.Operator):
     """Choose which part of the fractal is painted on the glass"""
     bl_idname = "fractal_panes.coverage"
     bl_label = "Coverage"
-    choice: EnumProperty(items=[(str(i), name, tip) for i, name, tip in core.COVERAGES])
+    choice: EnumProperty(items=[(name, name, tip) for name, tip in core.COVERAGES])
 
     def act(self, stack, _context):
-        core.set_values(pattern_node(stack), {"Coverage": int(self.choice)}, reset=False)
+        core.set_values(pattern_node(stack), {"Coverage": self.choice}, reset=False)
 
 
 class FP_OT_finish(StackOperator, bpy.types.Operator):
@@ -205,12 +189,38 @@ class FP_OT_projection(StackOperator, bpy.types.Operator):
     """How the pattern is laid on the object"""
     bl_idname = "fractal_panes.projection"
     bl_label = "Projection"
-    choice: EnumProperty(items=[("1", "Box", "From six sides, in object space. No UVs needed"),
-                                ("0", "UV Map", "Follow the active UV map"),
-                                ("2", "Flat", "Straight down the object's Z axis")])
+    choice: EnumProperty(items=[("Box", "Box", "From six sides, in object space. No UVs needed"),
+                                ("UV Map", "UV Map", "Follow the active UV map"),
+                                ("Flat", "Flat", "Straight down the object's Z axis")])
 
     def act(self, stack, _context):
-        core.set_values(stack.slab, {"Projection": int(self.choice)}, reset=False)
+        core.set_values(stack.slab, {"Projection": self.choice}, reset=False)
+
+
+class FP_OT_behind(StackOperator, bpy.types.Operator):
+    """What lies under the glass"""
+    bl_idname = "fractal_panes.behind"
+    bl_label = "Behind the Glass"
+    choice: EnumProperty(items=[("Solid", "Solid", "A plain backing"),
+                                ("See-through", "See-through", "Whatever is behind the object"),
+                                ("Own Shader", "Own Shader", "The shader you plug into the Base node's Backing socket")])
+
+    def act(self, stack, _context):
+        core.set_values(stack.base, {"Behind": self.choice}, reset=False)
+        stack.show_colour_through()
+
+
+class FP_OT_edges(StackOperator, bpy.types.Operator):
+    """Raise or cut the pattern's edges. Triples the cost of this pane and those above it"""
+    bl_idname = "fractal_panes.edges"
+    bl_label = "Edges"
+    choice: EnumProperty(items=[("Flat", "Flat", "Smooth"), ("Etched", "Etched", "Raised, or cut if Etch is below 0")])
+
+    def act(self, stack, _context):
+        node = stack.panes[shown_index(stack)]
+        core.set_values(node, {"Edges": self.choice}, reset=False)
+        if self.choice == "Etched" and node.inputs["Etch"].default_value == 0:
+            node.inputs["Etch"].default_value = 0.5
 
 
 class FP_OT_load(StackOperator, bpy.types.Operator):
@@ -267,35 +277,7 @@ class FP_OT_contrast(StackOperator, bpy.types.Operator):
         core.contrast(stack)
 
 
-class FP_OT_preview(StackOperator, bpy.types.Operator):
-    """Bake a snapshot of each pane so the material also shows, with live depth, in EEVEE and Material Preview"""
-    bl_idname = "fractal_panes.preview"
-    bl_label = "Bake EEVEE Preview"
-    size: EnumProperty(name="Size", default="1024", items=[(s, s, "") for s in ("512", "1024", "2048", "4096")])
-    remove: BoolProperty(options={'HIDDEN', 'SKIP_SAVE'})
-
-    def act(self, stack, context):
-        if self.remove:
-            preview.clear(stack)
-        else:
-            preview.bake(stack, context.object, int(self.size))
-
-
 # ------------------------------------------------------------------- panels
-
-def osl_warning(context):
-    """Why the glass would not show in this scene, or None."""
-    scene = context.scene
-    if scene.render.engine != 'CYCLES':
-        return "Needs Cycles; EEVEE shows the baked preview"
-    if not scene.cycles.shading_system:
-        return "Open Shading Language is off"
-    if scene.cycles.device == 'GPU':
-        prefs = context.preferences.addons.get("cycles")
-        if prefs and prefs.preferences.compute_device_type not in {'OPTIX', 'NONE'}:
-            return "On GPU, OSL needs OptiX (or use the CPU)"
-    return None
-
 
 def draw_choice(layout, operator, label, current):
     row = layout.row(align=True)
@@ -336,11 +318,6 @@ class FP_PT_main(Panel, bpy.types.Panel):
         if stack is None:
             layout.operator_menu_enum("fractal_panes.new", "preset", icon='MATERIAL')
             return
-        warning = osl_warning(context)
-        if warning:
-            box = layout.box()
-            box.label(text=warning, icon='INFO')
-            box.operator("fractal_panes.enable")
         row = layout.row(align=True)
         row.operator_menu_enum("fractal_panes.load", "preset", icon='PRESET')
         row.operator("fractal_panes.save", text="", icon='ADD')
@@ -352,7 +329,7 @@ class FP_PT_main(Panel, bpy.types.Panel):
         shown = shown_index(stack)
         for i, node in enumerate(stack.panes):
             row = col.row(align=True)
-            style = core.STYLES[max(0, min(stack.effective(i)["Style"], len(core.STYLES) - 1))][1]
+            style = stack.effective(i)["Style"]
             row.operator("fractal_panes.select", text=f"{i + 1}  {style}", depress=i == shown).index = i
             row.prop(node, "mute", text="", icon='HIDE_ON' if node.mute else 'HIDE_OFF', emboss=False)
             for step, icon in ((-1, 'TRIA_UP'), (1, 'TRIA_DOWN')):
@@ -376,9 +353,9 @@ class FP_PT_pattern(StackPanel, bpy.types.Panel):
         node = pattern_node(stack)
         if stack.locked:
             layout.label(text="Shared by every pane", icon='LOCKED')
-        style = core.STYLES[max(0, min(node.inputs["Style"].default_value, len(core.STYLES) - 1))]
-        power, seed = style[3]
-        draw_choice(layout, "fractal_panes.style", "Fractal", style[1])
+        style = node.inputs["Style"].default_value
+        power, seed = core.STYLE[style][2]
+        draw_choice(layout, "fractal_panes.style", "Fractal", style)
         names = [n for n, used in (("Power", power), ("Seed", seed)) if used]
         draw_sockets(layout, node, names, {"Power": power, "Seed": seed})
         draw_sockets(layout, node, ("Iterations", "Symmetry", "Twist", "Flow"))
@@ -398,8 +375,7 @@ class FP_PT_colour(StackPanel, bpy.types.Panel):
         for name in ("Color A", "Color B", "Color C"):
             row.prop(node.inputs[name], "default_value", text="")
         draw_sockets(layout, node, ("Bands", "Phase", "Hue Shift"))
-        coverage = max(0, min(node.inputs["Coverage"].default_value, len(core.COVERAGES) - 1))
-        draw_choice(layout, "fractal_panes.coverage", "Paint", core.COVERAGES[coverage][1])
+        draw_choice(layout, "fractal_panes.coverage", "Paint", node.inputs["Coverage"].default_value)
         draw_sockets(layout, node, ("Amount", "Softness"))
 
 
@@ -411,8 +387,12 @@ class FP_PT_finish(StackPanel, bpy.types.Panel):
         layout, stack = self.layout, active_stack(context)
         shown = shown_index(stack)
         layout.operator_menu_enum("fractal_panes.finish", "choice", text=f"Finish for Pane {shown + 1}")
-        draw_sockets(layout, stack.panes[shown], ("Opacity", "Stain", "Metallic", "Pearl", "Film", "Glow",
-                                                  "Roughness", "Etch", "Shadow"))
+        node = stack.panes[shown]
+        draw_sockets(layout, node, ("Opacity", "Stain", "Metallic", "Pearl", "Film", "Glow", "Roughness", "Shadow"))
+        edges = node.inputs["Edges"].default_value
+        draw_choice(layout, "fractal_panes.edges", "Edges", edges)
+        if edges == "Etched":
+            draw_sockets(layout, node, ("Etch",))
 
 
 class FP_PT_glass(StackPanel, bpy.types.Panel):
@@ -420,26 +400,14 @@ class FP_PT_glass(StackPanel, bpy.types.Panel):
 
     def draw(self, context):
         layout, stack = self.layout, active_stack(context)
-        names = {0: "UV Map", 1: "Box", 2: "Flat"}
-        draw_choice(layout, "fractal_panes.projection", "Mapping",
-                    names.get(stack.slab.inputs["Projection"].default_value, "?"))
+        draw_choice(layout, "fractal_panes.projection", "Mapping", stack.slab.inputs["Projection"].default_value)
         draw_sockets(layout, stack.slab, ("Scale", "Rotation", "Shift", "IOR", "Glass Tint", "Density"))
         layout.label(text="Top surface")
         draw_sockets(layout, stack.surface, ("Gloss", "Roughness", "Pearl", "Film"))
-        layout.label(text="Backing")
-        draw_sockets(layout, stack.base, ("Color", "See Through", "Metallic", "Roughness", "Depth", "Use Backing"))
-
-
-class FP_PT_preview(StackPanel, bpy.types.Panel):
-    bl_label = "EEVEE Preview"
-
-    def draw(self, context):
-        layout, stack = self.layout, active_stack(context)
-        baked = any(n.get(preview.TAG) for n in stack.tree.nodes)
-        layout.label(text="A snapshot: bake again after edits")
-        layout.operator_menu_enum("fractal_panes.preview", "size", icon='RENDER_STILL')
-        if baked:
-            layout.operator("fractal_panes.preview", text="Remove Preview", icon='X').remove = True
+        behind = stack.base.inputs["Behind"].default_value
+        draw_choice(layout, "fractal_panes.behind", "Behind", behind)
+        extra = {"See-through": ("See Through",), "Own Shader": ("Use Backing",)}.get(behind, ())
+        draw_sockets(layout, stack.base, (*extra, "Color", "Metallic", "Roughness", "Depth"))
 
 
 CLASSES = [cls for cls in list(globals().values())
