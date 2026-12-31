@@ -15,8 +15,8 @@ reflections than one.
 """
 import math
 
-from .maths import (X, absolute, apply, average, choose, clamp, cos, cross, dot, equal, f, floor, fract, group, high, length,
-                    less, ln, low, madd, mix, more, node, normalize, plug, smoothstep, split, sqrt, tint, turn, v,
+from .maths import (X, absolute, apply, average, choose, clamp, cos, cross, dot, f, floor, fract, group, high, length,
+                    ln, madd, mix, more, node, normalize, plug, smoothstep, split, sqrt, tint, turn, v,
                     when, xyz)
 
 LIGHT = (("Through", 'RGBA'), ("Matt", 'RGBA'), ("Shiny", 'RGBA'), ("Glow", 'RGBA'), ("Rough", 'FLOAT'), ("Height", 'FLOAT'))

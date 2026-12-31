@@ -11,8 +11,6 @@ to its output. Sums of plain numbers are done here and add nothing.
 import math
 from contextlib import contextmanager
 
-import bpy
-
 _tree = None
 _VECTOR_TYPES = {'VECTOR', 'RGBA'}
 

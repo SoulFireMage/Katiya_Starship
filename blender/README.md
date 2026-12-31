@@ -63,9 +63,16 @@ are no caustics and no real refraction bounces, which is why it stays quick.
 
 Measured on an NVIDIA A10G, 960 x 960, 32 samples in EEVEE and 64 in Cycles (CUDA):
 
-TIMES
+| | First time | After that |
+|---|---|---|
+| EEVEE | 1.5 to 7 s per preset | 0.3 to 0.5 s |
+| Cycles | 1 to 5 s | the same |
 
-@@EDITS@@
+The two engines agree on overall brightness to within 1%. The showcase, with all eight
+presets at once, takes about 20 s to appear the first time in EEVEE.
+
+Dragging a slider is instant. Choosing from a menu, or moving a slider off exactly 0 or 1,
+makes EEVEE recompile, which took about 2.5 s for a two-pane stack.
 
 ## Limits worth knowing
 
