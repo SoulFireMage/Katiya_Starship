@@ -144,7 +144,7 @@ def build(path):
     area(curved, "Hull Key", away + Vector((-5, -5, 6)), away, 3, 800, (1, 0.94, 0.86))
     area(curved, "Hull Rim", away + Vector((5, 4, 4)), away, 3, 700, (0.75, 0.86, 1))
     area(curved, "Hull Fill", away + Vector((4, -7, -2)), away, 4, 160)
-    camera(curved, "Hull Camera", away + Vector((0, -11.5, 3.2)), away, 48)
+    camera(curved, "Hull Camera", away + Vector((0, -11.5, 3.2)), away, 41)
 
     scene.camera = eye
     scene.frame_set(1)
