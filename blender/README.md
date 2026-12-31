@@ -18,7 +18,7 @@ The depth reads best in motion: [parallax.mp4](images/parallax.mp4).
 needs no add-on. Give it a few seconds to start, then orbit, or play the timeline.
 
 **Use it:** in Blender 5.0 or later, *Edit > Preferences > Get Extensions > ⌄ > Install from
-Disk*, and choose `dist/fractal_panes-2.0.0.zip`. Then select an object, press **N** in the
+Disk*, and choose `dist/fractal_panes-2.1.0.zip`. Then select an object, press **N** in the
 viewport, open the **Fractal Panes** tab, and pick a preset. Use Material Preview or
 Rendered view; metal and pearl need something around them to reflect.
 
