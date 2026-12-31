@@ -4,7 +4,7 @@
 A material is a chain of node groups:
 
     Slab ----(where, which way)----> every pane
-    Pane 1 -> Pane 2 -> ... -> Pane n -> Base -> Surface -> Material Output
+    Slab -> Pane 1 -> Pane 2 -> ... -> Pane n -> Base -> Surface -> Material Output
 
 Panes run front to back. Each is told how much light still gets through the panes
 above it, adds what its own paint shows, and passes on what is left.
@@ -18,8 +18,8 @@ In a locked stack, settings run down a chain of their own:
 Each relay passes the pattern on, moved by one step (deeper, smaller, bluer...).
 Animate the Shared Pattern and every pane follows.
 
-Everything lives in ordinary node sockets and links, so a saved .blend renders,
-animates and stays editable on machines without this add-on.
+Everything is ordinary Blender nodes, so a saved .blend renders, animates and
+stays editable on machines without this add-on, on any graphics card.
 """
 import json
 import math
@@ -28,125 +28,121 @@ from pathlib import Path
 import bpy
 from mathutils import Color
 
+from . import fractals, glass, maths
+
 HERE = Path(__file__).parent
-VERSION = 1            # bump when a node group's sockets or shader change
+VERSION = 2            # bump when a node group's sockets or insides change
 MAX_PANES = 8
 ROLE = "fp_role"       # custom property tagging our nodes
 
 FROM_SLAB = "From the Slab node"      # also marks sockets the user never types into
-F, I, V, C, S = ("NodeSocketFloat", "NodeSocketInt", "NodeSocketVector",
-                 "NodeSocketColor", "NodeSocketShader")
+F, I, V, C, S, B = ("NodeSocketFloat", "NodeSocketInt", "NodeSocketVector",
+                    "NodeSocketColor", "NodeSocketShader", "NodeSocketBundle")
 ANGLE, FACTOR = "ANGLE", "FACTOR"
 
-# (panel, socket name, OSL parameter, type, default, min, max, subtype, tooltip)
+# (panel, socket name, type, default, min, max, subtype, tooltip)
 SLAB_IN = [
-    ("", "Projection", "Projection", I, 1, 0, 2, None, "0: UV map. 1: box, from object space. 2: flat, object XY"),
-    ("", "Scale", "Scale", F, 1.0, 0.001, 1000, None, "Size of the whole stack"),
-    ("", "Rotation", "Rotation", F, 0.0, -1000, 1000, ANGLE, "Turn the whole stack"),
-    ("", "Shift", "Shift", V, (0, 0, 0), -1000, 1000, None, "Slide the whole stack across the surface"),
-    ("", "IOR", "IOR", F, 1.45, 1.0, 3.0, None, "Bends the view ray inside the slab. Higher looks shallower; 1 is air"),
-    ("", "Glass Tint", None, C, (0.75, 0.92, 0.95, 1), None, None, None, "Colour the glass gathers with depth"),
-    ("", "Density", None, F, 0.5, 0.0, 20.0, None, "How quickly the glass takes on its tint"),
-    ("", "Through", None, C, (1, 1, 1, 1), None, None, None, "From the pane above"),
-    ("Lock Steps", "Step Depth", None, F, 0.12, 0.0, 5.0, None, "In a locked stack, how much deeper each pane is than the last"),
-    ("Lock Steps", "Step Scale", None, F, 0.72, 0.05, 4.0, None, "In a locked stack, size of each pane relative to the last"),
-    ("Lock Steps", "Step Rotation", None, F, 0.0, -1000, 1000, ANGLE, "In a locked stack, turn added per pane"),
-    ("Lock Steps", "Step Hue", None, F, 0.12, -1.0, 1.0, None, "In a locked stack, hue shift added per pane"),
-    ("Lock Steps", "Step Phase", None, F, 0.0, -10, 10, None, "In a locked stack, colour slide added per pane"),
+    ("", "Projection", I, 1, 0, 2, None, "0: UV map. 1: box, from object space. 2: flat, object XY"),
+    ("", "Scale", F, 1.0, 0.001, 1000, None, "Size of the whole stack"),
+    ("", "Rotation", F, 0.0, -1000, 1000, ANGLE, "Turn the whole stack"),
+    ("", "Shift", V, (0, 0, 0), -1000, 1000, None, "Slide the whole stack across the surface"),
+    ("", "IOR", F, 1.45, 1.0, 3.0, None, "Bends the view ray inside the slab. Higher looks shallower; 1 is air"),
+    ("", "Glass Tint", C, (0.75, 0.92, 0.95, 1), None, None, None, "Colour the glass gathers with depth"),
+    ("", "Density", F, 0.5, 0.0, 20.0, None, "How quickly the glass takes on its tint"),
+    ("Lock Steps", "Step Depth", F, 0.12, 0.0, 5.0, None, "In a locked stack, how much deeper each pane is than the last"),
+    ("Lock Steps", "Step Scale", F, 0.72, 0.05, 4.0, None, "In a locked stack, size of each pane relative to the last"),
+    ("Lock Steps", "Step Rotation", F, 0.0, -1000, 1000, ANGLE, "In a locked stack, turn added per pane"),
+    ("Lock Steps", "Step Hue", F, 0.12, -1.0, 1.0, None, "In a locked stack, hue shift added per pane"),
+    ("Lock Steps", "Step Phase", F, 0.0, -10, 10, None, "In a locked stack, colour slide added per pane"),
 ]
-SLAB_OUT = [(name, V, name) for name in ("Coord", "Ray", "AxisU", "AxisV")]
+SLAB_OUT = [("Light", B), ("Coord", V), ("Ray", V)]
 
 ABOVE = "From the pane above"
-CHAIN_IN = [
-    ("", "Through", "Through", C, (1, 1, 1, 1), None, None, None, ABOVE),
-    ("", "Above", "Above", S, None, None, None, None, ABOVE),
-]
+CHAIN_IN = [("", "Light", B, None, None, None, None, ABOVE)]
 PANE_IN = CHAIN_IN + [
-    ("", "Coord", "Coord", V, (0, 0, 0), None, None, None, FROM_SLAB),
-    ("", "Ray", "Ray", V, (0, 0, 1), None, None, None, FROM_SLAB),
-    ("", "AxisU", "AxisU", V, (1, 0, 0), None, None, None, FROM_SLAB),
-    ("", "AxisV", "AxisV", V, (0, 1, 0), None, None, None, FROM_SLAB),
-    ("", "Glass Tint", "GlassTint", C, (0.75, 0.92, 0.95, 1), None, None, None, FROM_SLAB),
-    ("", "Density", "Density", F, 0.5, 0.0, 20.0, None, FROM_SLAB),
+    ("", "Coord", V, (0, 0, 0), None, None, None, FROM_SLAB),
+    ("", "Ray", V, (0, 0, 1), None, None, None, FROM_SLAB),
+    ("", "Glass Tint", C, (0.75, 0.92, 0.95, 1), None, None, None, FROM_SLAB),
+    ("", "Density", F, 0.5, 0.0, 20.0, None, FROM_SLAB),
 
-    ("Pattern", "Style", "Style", I, 1, 0, 10, None, "Which fractal. The sidebar panel shows them by name"),
-    ("Pattern", "Iterations", "Iterations", I, 60, 1, 500, None, "Detail, and the main cost"),
-    ("Pattern", "Power", "Power", F, 2.0, 1.2, 12.0, None, "Exponent, symmetry or growth, depending on the style"),
-    ("Pattern", "Seed", "Seed", V, (-0.8, 0.156, 0), -10, 10, None, "The numbers that give the fractal its character"),
-    ("Pattern", "Symmetry", "Symmetry", F, 0.0, 0.0, 24.0, None, "Kaleidoscope folds applied before the fractal; 0 is off"),
-    ("Pattern", "Twist", "Twist", F, 0.0, -5.0, 5.0, None, "Wind the pattern into a logarithmic spiral"),
-    ("Pattern", "Flow", "Flow", F, 0.0, 0.0, 5.0, None, "Melt the pattern with noise"),
-    ("Pattern", "Zoom", "Zoom", F, 1.0, 0.01, 50000.0, None, "Magnify into the fractal, about Centre"),
-    ("Pattern", "Centre", "Centre", V, (0, 0, 0), -10, 10, None, "The point of the fractal being looked at"),
+    ("Pattern", "Style", I, 1, 0, 10, None, "Which fractal. The sidebar panel shows them by name"),
+    ("Pattern", "Iterations", I, 40, 1, 200, None, "Detail, and the main cost. A plain number only: nothing may be plugged in that varies over the surface"),
+    ("Pattern", "Power", F, 2.0, 1.2, 12.0, None, "Exponent, symmetry or growth, depending on the style"),
+    ("Pattern", "Seed", V, (-0.8, 0.156, 0), -10, 10, None, "The numbers that give the fractal its character"),
+    ("Pattern", "Symmetry", F, 0.0, 0.0, 24.0, None, "Kaleidoscope folds applied before the fractal; 0 is off"),
+    ("Pattern", "Twist", F, 0.0, -5.0, 5.0, None, "Wind the pattern into a logarithmic spiral"),
+    ("Pattern", "Flow", F, 0.0, 0.0, 5.0, None, "Melt the pattern with noise"),
+    ("Pattern", "Zoom", F, 1.0, 0.01, 50000.0, None, "Magnify into the fractal, about Centre"),
+    ("Pattern", "Centre", V, (0, 0, 0), -10, 10, None, "The point of the fractal being looked at"),
 
-    ("Placement", "Depth", "Depth", F, 0.0, 0.0, 20.0, None, "How far below the surface this pane lies"),
-    ("Placement", "Scale", "Scale", F, 1.0, 0.001, 1000.0, None, "Size of the pattern on this pane"),
-    ("Placement", "Rotation", "Rotation", F, 0.0, -1000, 1000, ANGLE, "Turn this pane"),
-    ("Placement", "Shift", "Shift", V, (0, 0, 0), -1000, 1000, None, "Slide this pane"),
+    ("Placement", "Depth", F, 0.0, 0.0, 20.0, None, "How far below the surface this pane lies"),
+    ("Placement", "Scale", F, 1.0, 0.001, 1000.0, None, "Size of the pattern on this pane"),
+    ("Placement", "Rotation", F, 0.0, -1000, 1000, ANGLE, "Turn this pane"),
+    ("Placement", "Shift", V, (0, 0, 0), -1000, 1000, None, "Slide this pane"),
 
-    ("Colour", "Color A", "ColorA", C, (0.02, 0.10, 0.45, 1), None, None, None, ""),
-    ("Colour", "Color B", "ColorB", C, (0.10, 0.75, 0.85, 1), None, None, None, ""),
-    ("Colour", "Color C", "ColorC", C, (0.95, 0.85, 0.55, 1), None, None, None, ""),
-    ("Colour", "Bands", "Bands", F, 1.0, 0.0, 50.0, None, "How often the three colours repeat"),
-    ("Colour", "Phase", "Phase", F, 0.0, -1000, 1000, None, "Slide the colours along. Animate it for shimmer"),
-    ("Colour", "Hue Shift", "HueShift", F, 0.0, -1.0, 1.0, None, "Rotate all three colours round the wheel"),
+    ("Colour", "Color A", C, (0.02, 0.10, 0.45, 1), None, None, None, ""),
+    ("Colour", "Color B", C, (0.10, 0.75, 0.85, 1), None, None, None, ""),
+    ("Colour", "Color C", C, (0.95, 0.85, 0.55, 1), None, None, None, ""),
+    ("Colour", "Bands", F, 1.0, 0.0, 50.0, None, "How often the three colours repeat"),
+    ("Colour", "Phase", F, 0.0, -1000, 1000, None, "Slide the colours along. Animate it for shimmer"),
+    ("Colour", "Hue Shift", F, 0.0, -1.0, 1.0, None, "Rotate all three colours round the wheel"),
 
-    ("Coverage", "Coverage", "Coverage", I, 0, 0, 5, None, "Which part is painted: 0 lines, 1 shapes, 2 bands, 3 veil, 4 all but lines, 5 full sheet"),
-    ("Coverage", "Amount", "Amount", F, 0.3, 0.0, 1.0, FACTOR, "How much is painted"),
-    ("Coverage", "Softness", "Softness", F, 0.2, 0.0, 1.0, FACTOR, "Feather the painted edge"),
-    ("Coverage", "Opacity", "Opacity", F, 1.0, 0.0, 1.0, FACTOR, ""),
+    ("Coverage", "Coverage", I, 0, 0, 5, None, "Which part is painted: 0 lines, 1 shapes, 2 bands, 3 veil, 4 all but lines, 5 full sheet"),
+    ("Coverage", "Amount", F, 0.3, 0.0, 1.0, FACTOR, "How much is painted"),
+    ("Coverage", "Softness", F, 0.2, 0.0, 1.0, FACTOR, "Feather the painted edge"),
+    ("Coverage", "Opacity", F, 1.0, 0.0, 1.0, FACTOR, ""),
 
-    ("Finish", "Stain", "Stain", F, 0.0, 0.0, 1.0, FACTOR, "0 is paint, which hides what is behind. 1 is stained glass, which tints it"),
-    ("Finish", "Metallic", "Metallic", F, 0.0, 0.0, 1.0, FACTOR, ""),
-    ("Finish", "Pearl", "Pearl", F, 0.0, 0.0, 1.0, FACTOR, "Interference colour that turns with the viewing angle"),
-    ("Finish", "Film", "Film", F, 420.0, 50.0, 1500.0, None, "Pearl film thickness in nanometres. Thicker gives more, tighter colours"),
-    ("Finish", "Glow", "Glow", F, 0.0, 0.0, 100.0, None, "Light given off"),
-    ("Finish", "Roughness", "Roughness", F, 0.25, 0.0, 1.0, FACTOR, ""),
-    ("Finish", "Etch", "Etch", F, 0.0, -2.0, 2.0, None, "Raise (or, below zero, cut) the pattern's edges. Triples this pane's cost"),
-    ("Finish", "Shadow", "Shadow", F, 0.3, 0.0, 1.0, FACTOR, "Shadow dropped on the panes below. Above 0 doubles this pane's cost"),
+    ("Finish", "Stain", F, 0.0, 0.0, 1.0, FACTOR, "0 is paint, which hides what is behind. 1 is stained glass, which tints it"),
+    ("Finish", "Metallic", F, 0.0, 0.0, 1.0, FACTOR, ""),
+    ("Finish", "Pearl", F, 0.0, 0.0, 1.0, FACTOR, "Interference colour that turns with the viewing angle"),
+    ("Finish", "Film", F, 420.0, 50.0, 1500.0, None, "Pearl film thickness in nanometres. Thicker gives more, tighter colours"),
+    ("Finish", "Glow", F, 0.0, 0.0, 100.0, None, "Light given off"),
+    ("Finish", "Roughness", F, 0.25, 0.0, 1.0, FACTOR, ""),
+    ("Finish", "Etch", F, 0.0, -2.0, 2.0, None, "Raise (or, below zero, cut) the pattern's edges. Triples the cost of this pane and every pane above it, so it is best kept to the top one"),
+    ("Finish", "Shadow", F, 0.3, 0.0, 1.0, FACTOR, "Darkens the panes below, close to this one's paint. Costs nothing extra"),
 ]
-PANE_OUT = [("Through", C, "ThroughOut"), ("Shader", S, "Shader"), ("Color", C, "Color"),
-            ("Alpha", F, "Alpha"), ("Value", F, "Value")]
+PANE_OUT = [("Light", B), ("Color", C), ("Alpha", F), ("Value", F)]
 
 BASE_IN = CHAIN_IN + [
-    ("", "Ray", "Ray", V, (0, 0, 1), None, None, None, FROM_SLAB),
-    ("", "Glass Tint", "GlassTint", C, (0.75, 0.92, 0.95, 1), None, None, None, FROM_SLAB),
-    ("", "Density", "Density", F, 0.5, 0.0, 20.0, None, FROM_SLAB),
-    ("", "Color", "Color", C, (0.02, 0.03, 0.05, 1), None, None, None, ""),
-    ("", "See Through", "SeeThrough", F, 0.0, 0.0, 1.0, FACTOR, "0 is a solid backing. 1 is open glass with the scene behind it"),
-    ("", "Metallic", "Metallic", F, 0.0, 0.0, 1.0, FACTOR, ""),
-    ("", "Roughness", "Roughness", F, 0.3, 0.0, 1.0, FACTOR, ""),
-    ("", "Backing", "Backing", S, None, None, None, None, "Any shader of yours, to lie under the glass"),
-    ("", "Use Backing", "UseBacking", F, 0.0, 0.0, 1.0, FACTOR, "0 uses the settings here. 1 uses the shader plugged into Backing"),
-    ("", "Depth", "Depth", F, 0.0, 0.0, 20.0, None, "How deep the backing lies. Reset to just under the deepest pane whenever panes are added, moved or locked"),
+    ("", "Ray", V, (0, 0, 1), None, None, None, FROM_SLAB),
+    ("", "Glass Tint", C, (0.75, 0.92, 0.95, 1), None, None, None, FROM_SLAB),
+    ("", "Density", F, 0.5, 0.0, 20.0, None, FROM_SLAB),
+    ("", "Size", F, 1.0, None, None, None, FROM_SLAB),
+    ("", "Color", C, (0.02, 0.03, 0.05, 1), None, None, None, ""),
+    ("", "See Through", F, 0.0, 0.0, 1.0, FACTOR, "0 is a solid backing. 1 is open glass with the scene behind it"),
+    ("", "Metallic", F, 0.0, 0.0, 1.0, FACTOR, ""),
+    ("", "Roughness", F, 0.3, 0.0, 1.0, FACTOR, ""),
+    ("", "Backing", S, None, None, None, None, "Any shader of yours, to lie under the glass"),
+    ("", "Use Backing", F, 0.0, 0.0, 1.0, FACTOR, "0 uses the settings here. 1 uses the shader plugged into Backing"),
+    ("", "Depth", F, 0.0, 0.0, 20.0, None, "How deep the backing lies. Reset to just under the deepest pane whenever panes are added, moved or locked"),
 ]
 SURFACE_IN = [
-    ("", "Stack", "Stack", S, None, None, None, None, "From the Base node"),
-    ("", "Gloss", "Gloss", F, 1.0, 0.0, 1.0, FACTOR, "Reflection off the top of the glass"),
-    ("", "Roughness", "Roughness", F, 0.03, 0.0, 1.0, FACTOR, ""),
-    ("", "IOR", "IOR", F, 1.45, 1.0, 3.0, None, ""),
-    ("", "Pearl", "Pearl", F, 0.0, 0.0, 1.0, FACTOR, "Interference sheen over everything"),
-    ("", "Film", "Film", F, 380.0, 50.0, 1500.0, None, "Sheen film thickness in nanometres"),
+    ("", "Stack", S, None, None, None, None, "From the Base node"),
+    ("", "Gloss", F, 1.0, 0.0, 1.0, FACTOR, "Reflection off the top of the glass"),
+    ("", "Roughness", F, 0.03, 0.0, 1.0, FACTOR, ""),
+    ("", "IOR", F, 1.45, 1.0, 3.0, None, ""),
+    ("", "Pearl", F, 0.0, 0.0, 1.0, FACTOR, "Interference sheen over everything"),
+    ("", "Film", F, 380.0, 50.0, 1500.0, None, "Sheen film thickness in nanometres"),
 ]
 
 # id, name, tooltip, labels for (Power, Seed), starting values
 STYLES = [
     (0, "Mandelbrot", "The original; raise Power for more lobes", ("Power", None),
-     dict(Power=2, Centre=(-0.6, 0, 0), Scale=0.8, Iterations=80)),
+     dict(Power=2, Centre=(-0.6, 0, 0), Scale=0.8, Iterations=40)),
     (1, "Julia", "Dust, dragons and dendrites, all from two seed numbers", ("Power", "Constant"),
-     dict(Power=2, Seed=(-0.8, 0.156, 0), Scale=0.7, Iterations=80)),
+     dict(Power=2, Seed=(-0.8, 0.156, 0), Scale=0.7, Iterations=40)),
     (2, "Burning Ship", "Masts and rigging. Look near its bow for the fleet", ("Power", None),
-     dict(Power=2, Centre=(-1.755, -0.03, 0), Zoom=14, Rotation=math.pi, Iterations=90)),
+     dict(Power=2, Centre=(-1.755, -0.03, 0), Zoom=14, Rotation=math.pi, Iterations=48)),
     (3, "Tricorn", "Three-cornered cousin of the Mandelbrot", ("Power", None),
-     dict(Power=2, Scale=0.6, Iterations=80)),
+     dict(Power=2, Scale=0.6, Iterations=40)),
     (4, "Phoenix", "Julia with memory: feathered flames", (None, "Constant, Memory"),
-     dict(Seed=(0.5667, -0.5, 0), Scale=0.75, Rotation=math.pi / 2, Iterations=90)),
+     dict(Seed=(0.5667, -0.5, 0), Scale=0.75, Rotation=math.pi / 2, Iterations=40)),
     (5, "Newton", "Basins of attraction, braided at every border", ("Roots", "Relaxation"),
-     dict(Power=3, Seed=(0, 0, 0), Scale=0.6, Iterations=40)),
+     dict(Power=3, Seed=(0, 0, 0), Scale=0.6, Iterations=16)),
     (6, "Apollonian", "Circles packed in circles. Tiles endlessly", (None, "Packing"),
      dict(Seed=(0, 0, 0), Scale=0.6, Iterations=9)),
     (7, "Hyperbolic", "Regular tiling of the Poincare disc", ("Polygon sides", "Tiles per corner"),
-     dict(Power=5, Seed=(4, 0, 0), Scale=0.95, Iterations=24)),
+     dict(Power=5, Seed=(4, 0, 0), Scale=0.95, Iterations=14)),
     (8, "Kaleidoscope", "Fold, turn, enlarge, repeat: snowflakes and lace", ("Growth", "Offset, Offset, Turn"),
      dict(Power=3.0, Seed=(0.4, -0.5, 0.2), Symmetry=6, Scale=1.1, Iterations=5)),
     (9, "Hull Plating", "Plates split into plates. Tiles endlessly", (None, "Density, Variant"),
@@ -168,8 +164,8 @@ FINISHES = {
     "Enamel": dict(Stain=0, Metallic=0, Pearl=0, Glow=0, Roughness=0.35, Etch=0),
     "Stained Glass": dict(Stain=1, Metallic=0, Pearl=0, Glow=0, Etch=0, Shadow=0),
     "Metal Leaf": dict(Stain=0, Metallic=1, Pearl=0, Glow=0, Roughness=0.22, Etch=0.5),
-    "Mother of Pearl": dict(Stain=0, Metallic=0.25, Pearl=1, Glow=0, Roughness=0.28, Etch=0.25),
-    "Beetle Wing": dict(Stain=0, Metallic=1, Pearl=0.9, Film=620, Glow=0, Roughness=0.2, Etch=0.3),
+    "Mother of Pearl": dict(Stain=0, Metallic=0.25, Pearl=1, Glow=0, Roughness=0.28, Etch=0),
+    "Beetle Wing": dict(Stain=0, Metallic=1, Pearl=0.9, Film=620, Glow=0, Roughness=0.2, Etch=0),
     "Light": dict(Stain=0, Metallic=0, Pearl=0, Glow=3, Shadow=0, Etch=0),
 }
 
@@ -181,47 +177,50 @@ LOCK_STEP = {"Depth": 'ADD', "Scale": 'MULTIPLY', "Rotation": 'ADD', "Hue Shift"
 STEP_OF = {"Depth": "Step Depth", "Scale": "Step Scale", "Rotation": "Step Rotation",
            "Hue Shift": "Step Hue", "Phase": "Step Phase"}
 _rows = {row[1]: row for row in PANE_IN}
-RELAY_IN = [("", *_rows[name][1:2], None, *_rows[name][3:]) for name in (*LOCK_COPY, *LOCK_STEP)]
-RELAY_IN += [("", step, None, F, 1.0 if step == "Step Scale" else 0.0, None, None, None, FROM_SLAB)
+RELAY_IN = [("", *_rows[name][1:]) for name in (*LOCK_COPY, *LOCK_STEP)]
+RELAY_IN += [("", step, F, 1.0 if step == "Step Scale" else 0.0, None, None, None, FROM_SLAB)
              for step in STEP_OF.values()]
 
-# role -> (group name, shader file or None, inputs, outputs, inputs also passed straight out)
+FRACTAL_IN = [("", "Point", V, (0, 0, 0), None, None, None, ""),
+              *(("", *_rows[name][1:]) for name in ("Iterations", "Power", "Seed"))]
+FRACTAL_OUT = [("Value", F), ("Line", F), ("Body", F)]
+
+
+def _relay(i):
+    sums = {'ADD': lambda a, b: a + b, 'MULTIPLY': lambda a, b: a * b}
+    return {name: i[name] for name in LOCK_COPY} | {
+        name: sums[how](i[name], i[STEP_OF[name]]) for name, how in LOCK_STEP.items()}
+
+
+def _pane(i):
+    return glass.pane(i, {number: ensure_group(name) for number, name, *_ in STYLES})
+
+
+# role -> (group name, builder, inputs, outputs, inputs also passed straight out)
 GROUPS = {
-    "SLAB": ("FP Slab", "fp_space", SLAB_IN, SLAB_OUT, ("Through", "Glass Tint", "Density", *STEP_OF.values())),
-    "PANE": ("FP Pane", "fp_pane", PANE_IN, PANE_OUT, ()),
-    "BASE": ("FP Base", "fp_base", BASE_IN, [("Shader", S, "Shader")], ()),
-    "SURFACE": ("FP Surface", "fp_surface", SURFACE_IN, [("Shader", S, "Shader")], ()),
-    "RELAY": ("FP Relay", None, RELAY_IN, [], (*LOCK_COPY, *LOCK_STEP)),
+    "SLAB": ("FP Slab", glass.slab, SLAB_IN, SLAB_OUT, ("Glass Tint", "Density", "Scale", *STEP_OF.values())),
+    "PANE": ("FP Pane", _pane, PANE_IN, PANE_OUT, ()),
+    "BASE": ("FP Base", glass.base, BASE_IN, [("Shader", S)], ()),
+    "SURFACE": ("FP Surface", glass.surface, SURFACE_IN, [("Shader", S)], ()),
+    "RELAY": ("FP Relay", _relay, RELAY_IN, [(row[1], row[2]) for row in RELAY_IN if not row[1].startswith("Step ")], ()),
 }
+# Each fractal is a group of its own, usable by itself in any material.
+GROUPS |= {name: ("FP " + name, glass.fractal(fractals.DRAW[name]), FRACTAL_IN, FRACTAL_OUT, ())
+           for _, name, *_ in STYLES}
 
 
 # ------------------------------------------------------------------ groups
 
-class OSLError(RuntimeError):
-    pass
-
-
-def _compile(node):
-    try:
-        from cycles import osl
-    except ImportError as err:
-        raise OSLError("Cycles is switched off. Enable 'Cycles Render Engine' in Preferences > Add-ons") from err
-    log = []
-    ok = osl.update_script_node(node, lambda _level, text: log.append(text))
-    if ok is False or not node.outputs:
-        raise OSLError("; ".join(log) or "OSL shader did not compile")
-
-
 def ensure_group(role):
     """Return the node group for a role, building it on first use."""
-    name, source, inputs, outputs, relayed = GROUPS[role]
+    name, build, inputs, outputs, passed = GROUPS[role]
     for tree in bpy.data.node_groups:
         if tree.get(ROLE) == role and tree.get("fp_version") == VERSION and not tree.library:
             return tree
     tree = bpy.data.node_groups.new(name, "ShaderNodeTree")
     try:
         panels = {}
-        for title, sock, _, kind, default, low, high, subtype, tip in inputs:
+        for title, sock, kind, default, low, high, subtype, tip in inputs:
             if title and title not in panels:
                 panels[title] = tree.interface.new_panel(title, default_closed=title != "Pattern")
             item = tree.interface.new_socket(sock, description=tip, in_out='INPUT', socket_type=kind,
@@ -234,40 +233,16 @@ def ensure_group(role):
                 item.default_value = default
             if tip in {FROM_SLAB, ABOVE} or kind == S:
                 item.hide_value = True
-        kinds = {row[1]: row[3] for row in inputs}
-        for sock, kind in (*(row[:2] for row in outputs), *((name, kinds[name]) for name in relayed)):
+        kinds = {row[1]: row[2] for row in inputs}
+        for sock, kind in (*outputs, *((name, kinds[name]) for name in passed)):
             tree.interface.new_socket(sock, in_out='OUTPUT', socket_type=kind)
-
-        gin, gout = tree.nodes.new("NodeGroupInput"), tree.nodes.new("NodeGroupOutput")
-        gin.location, gout.location = (-300, 0), (300, 0)
-        links = tree.links
-        if source:
-            text = bpy.data.texts.new(source + ".osl")
-            text.write((HERE / "shaders" / (source + ".osl")).read_text(encoding="utf-8"))
-            script = tree.nodes.new("ShaderNodeScript")
-            script.script = text
-            _compile(script)
-            for _, sock, param, *_ in inputs:
-                if param:
-                    links.new(gin.outputs[sock], script.inputs[param])
-            for sock, _, param in outputs:
-                links.new(script.outputs[param], gout.inputs[sock])
-        for row, sock in enumerate(relayed):
-            origin = gin.outputs[sock]
-            if role == "RELAY" and sock in LOCK_STEP:
-                step = tree.nodes.new("ShaderNodeMath")
-                step.operation, step.location = LOCK_STEP[sock], (0, 200 + 160 * row)
-                step.label = "Next " + sock
-                links.new(origin, step.inputs[0])
-                links.new(gin.outputs[STEP_OF[sock]], step.inputs[1])
-                origin = step.outputs[0]
-            links.new(origin, gout.inputs[sock])
-        if role == "SLAB":
-            coords, tangent = tree.nodes.new("ShaderNodeTexCoord"), tree.nodes.new("ShaderNodeTangent")
-            tangent.direction_type = 'UV_MAP'
-            coords.location, tangent.location = (-300, -400), (-300, -700)
-            links.new(coords.outputs["UV"], script.inputs["UV"])
-            links.new(tangent.outputs[0], script.inputs["Tangent"])
+        with maths.drawing(tree):
+            gin = tree.nodes.new("NodeGroupInput")
+            given = {row[1]: maths.X(gin.outputs[row[1]]) for row in inputs}
+            made = build(given) | {name: given[name] for name in passed}
+            gout = tree.nodes.new("NodeGroupOutput")
+            for sock, value in made.items():
+                maths.plug(gout.inputs[sock], value)
     except Exception:
         bpy.data.node_groups.remove(tree)
         raise
@@ -290,7 +265,8 @@ class Stack:
         """The material's stack, or None if it has none (or it was broken by hand)."""
         if material and material.node_tree:
             stack = Stack(material)
-            if stack.surface and stack.slab and stack.base:
+            parts = (stack.surface, stack.slab, stack.base)
+            if all(node and node.node_tree and node.node_tree.get("fp_version") == VERSION for node in parts):
                 return stack
         return None
 
@@ -310,8 +286,8 @@ class Stack:
     def panes(self):
         """Pane nodes from the top down, read off the links themselves."""
         out, node = [], self.base
-        while node and node.inputs["Above"].links:
-            node = node.inputs["Above"].links[0].from_node
+        while node and node.inputs["Light"].links:
+            node = node.inputs["Light"].links[0].from_node
             if node.get(ROLE) != "PANE" or node in out:
                 break
             out.append(node)
@@ -330,27 +306,22 @@ class Stack:
     def rewire(self, panes):
         """Chain the panes in the given order, top first, and tidy up."""
         links, slab, base = self.tree.links, self.slab, self.base
-        chain = [*panes, base]
-        for link in [k for k in links if k.to_socket.name in ("Above", "Through") and k.to_node.get(ROLE)]:
-            links.remove(link)
-        # The first pane's light comes from the slab, not a bare default: a muted node
-        # passes on whichever colour input is linked, and that must be this one.
-        links.new(slab.outputs["Through"], chain[0].inputs["Through"])
+        chain = [slab, *panes, base]
         for above, node in zip(chain, chain[1:]):
-            links.new(above.outputs["Through"], node.inputs["Through"])
-            links.new(above.outputs["Shader"], node.inputs["Above"])
+            links.new(above.outputs["Light"], node.inputs["Light"])     # replaces any older link
         links.new(base.outputs["Shader"], self.surface.inputs["Stack"])
-        for node in chain:
-            for sock in ("Coord", "Ray", "AxisU", "AxisV", "Glass Tint", "Density"):
+        for node in chain[1:]:
+            for sock in ("Coord", "Ray", "Glass Tint", "Density"):
                 if sock in node.inputs and not node.inputs[sock].is_linked:
                     links.new(slab.outputs[sock], node.inputs[sock])
+        links.new(slab.outputs["Scale"], base.inputs["Size"])
         count = len(panes)
         for i, node in enumerate(panes):
             node.location = (i * 240, 0)
         base.location, slab.location = (count * 240, 0), (-280, -300)
         self.surface.location = ((count + 1) * 240, 0)
         for node in self.tree.nodes:
-            if node.bl_idname == "ShaderNodeOutputMaterial" and node.target != 'EEVEE':
+            if node.bl_idname == "ShaderNodeOutputMaterial":
                 node.location = ((count + 2) * 240, 0)
         self.relock()
         self.fit_base()
@@ -390,6 +361,11 @@ class Stack:
         panes[i], panes[j] = panes[j], panes[i]
         self.rewire(panes)
         self.set_locked(locked)
+
+    def show_colour_through(self):
+        """EEVEE's quick transparency is colourless. See-through glass needs the blended kind."""
+        clear = self.base.inputs["See Through"].default_value > 0
+        self.material.surface_render_method = 'BLENDED' if clear else 'DITHERED'
 
     # -- locking
 
@@ -481,6 +457,7 @@ class Stack:
                 self.add_pane(vals)
         self.set_locked(bool(recipe.get("lock")))
         self.fit_base()
+        self.show_colour_through()
         if "Depth" in recipe.get("base", {}):
             self.base.inputs["Depth"].default_value = recipe["base"]["Depth"]
 
@@ -506,7 +483,7 @@ def set_values(node, values, reset=True):
     if "Finish" in values:
         values = {**FINISHES[values.pop("Finish")], **values}
     if reset:
-        defaults = {row[1]: row[4] for row in GROUPS[role][2] if row[4] is not None}
+        defaults = {row[1]: row[3] for row in GROUPS[role][2] if row[3] is not None}
         values = {**defaults, **values}
     for name, value in values.items():
         sock = node.inputs.get(name)
@@ -548,11 +525,6 @@ def create(name="Fractal Panes", recipe=None):
 def presets():
     """Name -> recipe, for the ones that ship with the add-on."""
     return json.loads((HERE / "presets.json").read_text(encoding="utf-8"))
-
-
-def enable_osl(scene):
-    scene.render.engine = 'CYCLES'
-    scene.cycles.shading_system = True
 
 
 # ----------------------------------------------------------------- helpers

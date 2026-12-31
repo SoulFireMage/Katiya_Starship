@@ -1,13 +1,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Fractal Panes: layered fractal glass, metal and pearl for Cycles."""
+"""Fractal Panes: layered fractal glass, metal and pearl."""
 import json
 import random
 from pathlib import Path
 
 import bpy
-from bpy.props import BoolProperty, EnumProperty, IntProperty, StringProperty
+from bpy.props import EnumProperty, IntProperty, StringProperty
 
-from . import core, preview
+from . import core
 
 UNDO = {'REGISTER', 'UNDO'}
 
@@ -60,7 +60,7 @@ class StackOperator:
     def execute(self, context):
         try:
             self.act(active_stack(context), context)
-        except (ValueError, core.OSLError) as err:
+        except ValueError as err:
             self.report({'ERROR'}, str(err))
             return {'CANCELLED'}
         return {'FINISHED'}
@@ -83,28 +83,12 @@ class FP_OT_new(bpy.types.Operator):
 
     def execute(self, context):
         name = self.preset or next(iter(core.presets()))
-        try:
-            stack = core.create(name, all_presets()[name])
-        except core.OSLError as err:
-            self.report({'ERROR'}, str(err))
-            return {'CANCELLED'}
+        stack = core.create(name, all_presets()[name])
         obj = context.object
         if obj.material_slots:
             obj.active_material = stack.material
         else:
             obj.data.materials.append(stack.material)
-        core.enable_osl(context.scene)
-        return {'FINISHED'}
-
-
-class FP_OT_enable(bpy.types.Operator):
-    """Switch this scene to Cycles with Open Shading Language on"""
-    bl_idname = "fractal_panes.enable"
-    bl_label = "Turn On Cycles + OSL"
-    bl_options = UNDO
-
-    def execute(self, context):
-        core.enable_osl(context.scene)
         return {'FINISHED'}
 
 
@@ -267,35 +251,7 @@ class FP_OT_contrast(StackOperator, bpy.types.Operator):
         core.contrast(stack)
 
 
-class FP_OT_preview(StackOperator, bpy.types.Operator):
-    """Bake a snapshot of each pane so the material also shows, with live depth, in EEVEE and Material Preview"""
-    bl_idname = "fractal_panes.preview"
-    bl_label = "Bake EEVEE Preview"
-    size: EnumProperty(name="Size", default="1024", items=[(s, s, "") for s in ("512", "1024", "2048", "4096")])
-    remove: BoolProperty(options={'HIDDEN', 'SKIP_SAVE'})
-
-    def act(self, stack, context):
-        if self.remove:
-            preview.clear(stack)
-        else:
-            preview.bake(stack, context.object, int(self.size))
-
-
 # ------------------------------------------------------------------- panels
-
-def osl_warning(context):
-    """Why the glass would not show in this scene, or None."""
-    scene = context.scene
-    if scene.render.engine != 'CYCLES':
-        return "Needs Cycles; EEVEE shows the baked preview"
-    if not scene.cycles.shading_system:
-        return "Open Shading Language is off"
-    if scene.cycles.device == 'GPU':
-        prefs = context.preferences.addons.get("cycles")
-        if prefs and prefs.preferences.compute_device_type not in {'OPTIX', 'NONE'}:
-            return "On GPU, OSL needs OptiX (or use the CPU)"
-    return None
-
 
 def draw_choice(layout, operator, label, current):
     row = layout.row(align=True)
@@ -336,11 +292,6 @@ class FP_PT_main(Panel, bpy.types.Panel):
         if stack is None:
             layout.operator_menu_enum("fractal_panes.new", "preset", icon='MATERIAL')
             return
-        warning = osl_warning(context)
-        if warning:
-            box = layout.box()
-            box.label(text=warning, icon='INFO')
-            box.operator("fractal_panes.enable")
         row = layout.row(align=True)
         row.operator_menu_enum("fractal_panes.load", "preset", icon='PRESET')
         row.operator("fractal_panes.save", text="", icon='ADD')
@@ -428,18 +379,6 @@ class FP_PT_glass(StackPanel, bpy.types.Panel):
         draw_sockets(layout, stack.surface, ("Gloss", "Roughness", "Pearl", "Film"))
         layout.label(text="Backing")
         draw_sockets(layout, stack.base, ("Color", "See Through", "Metallic", "Roughness", "Depth", "Use Backing"))
-
-
-class FP_PT_preview(StackPanel, bpy.types.Panel):
-    bl_label = "EEVEE Preview"
-
-    def draw(self, context):
-        layout, stack = self.layout, active_stack(context)
-        baked = any(n.get(preview.TAG) for n in stack.tree.nodes)
-        layout.label(text="A snapshot: bake again after edits")
-        layout.operator_menu_enum("fractal_panes.preview", "size", icon='RENDER_STILL')
-        if baked:
-            layout.operator("fractal_panes.preview", text="Remove Preview", icon='X').remove = True
 
 
 CLASSES = [cls for cls in list(globals().values())
