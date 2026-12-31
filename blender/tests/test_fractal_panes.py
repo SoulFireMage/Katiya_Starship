@@ -352,7 +352,7 @@ class Pictures(unittest.TestCase):
     def test_moving_mesh_mirrors_truly(self):
         """On a mirrored half, depth must still run away from the eye, not toward it."""
         whole, halved = self.held("Moving Mesh"), self.held("Moving Mesh", mirror=True)
-        self.assertLess(np.abs(whole - halved).mean(), 0.02)
+        self.assertLess(np.abs(whole - halved).mean(), 0.002)
 
     def test_refraction_makes_it_look_shallower(self):
         def shift(ior):
