@@ -1,0 +1,39 @@
+/* Fractal Panes - Base: what sits under the deepest pane.
+ * SPDX-License-Identifier: GPL-3.0-or-later */
+#include "stdcycles.h"
+
+shader fp_base(
+    color Through = 1,
+    closure color Above = 0,
+    closure color Backing = 0,
+    float UseBacking = 0.0,
+    color Color = color(0.02, 0.03, 0.05),
+    float SeeThrough = 0.0,
+    float Metallic = 0.0,
+    float Roughness = 0.3,
+    vector Ray = vector(0, 0, 1),
+    float Depth = 0.0,
+    color GlassTint = color(0.75, 0.92, 0.95),
+    float Density = 0.5,
+    output closure color Shader = 0)
+{
+    Shader = Above;
+    if (max(Through[0], max(Through[1], Through[2])) < 0.002)
+        return;
+    color tint = max(GlassTint, color(1e-3));
+    float thick = max(Density * Depth, 0.0);
+    color one_way = Through * pow(tint, thick * Ray[2]);
+    color two_way = Through * pow(tint, thick * (1.0 + Ray[2]));
+    float s = clamp(SeeThrough, 0.0, 1.0), m = clamp(Metallic, 0.0, 1.0), own = 1.0 - clamp(UseBacking, 0.0, 1.0);
+    if (own < 1.0)
+        Shader += (two_way * (1.0 - own)) * Backing;
+    if (own * s > 0.0)
+        Shader += (own * s * one_way) * transparent();
+    if (own * (1.0 - s) * (1.0 - m) > 0.0)
+        Shader += (own * (1.0 - s) * (1.0 - m) * two_way * Color) * diffuse(N);
+    if (own * (1.0 - s) * m > 0.0) {
+        float r = max(Roughness * Roughness, 1e-4);
+        vector T = normalize(cross(N, fabs(N[0]) < 0.9 ? vector(1, 0, 0) : vector(0, 1, 0)));
+        Shader += (own * (1.0 - s) * m * two_way * Color) * microfacet("ggx", N, T, r, r, 0.0, 0);
+    }
+}
